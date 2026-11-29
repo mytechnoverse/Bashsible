@@ -3,6 +3,152 @@
 
 : <<'COMMENT'
 
+build/
+
+src/DEBIAN/control :
+
+Package: bashsible
+Version: 1.0.0
+Architecture: amd64
+Maintainer: Bashsible <noreply@bashsible.com>
+Description: Bashsible Framework
+Depends: bash
+
+src/usr/bin/bashsible :
+
+script_name=$1
+bashsible_scripts_path='/usr/libexec/bashsible'
+bashsible_script_path="${bashsible_scripts_path}/${script_name}"
+exec $bashsible_script_path "$@"
+
+src/usr/libexec/bashsible/ :
+
+script-x
+script-y
+
+src/usr/lib/bashsible/
+
+bash.bash
+net.bash
+
+src/usr/share/doc/bashsible/
+
+x.md
+
+src/usr/share/bash-completion/completions/bashsible :
+
+bashsible_completion() {
+	local words_list=("${COMP_WORDS[@]}")
+	local current_word_index=$COMP_CWORD
+	local current_word="${words_list[current_word_index]}"
+	local previous_word_index=(( current_word_index - 1 ))
+	local previous_word="${words_list[previous_word_index]}"
+
+	return on anyone being null ???
+
+	[[ "$cur" == -* ]] && {
+		COMPREPLY=( $(compgen -W "--version --help" -- "$cur") )}
+		return 0
+	}
+	local target_script target_index
+    for (( i=1; i < cword; i++ ))
+	do
+        if [[ ${words[i]} != -* ]]
+		then
+            target_script="${words[i]}"
+            target_index=$i
+            break
+        fi
+    done
+
+
+
+
+
+}
+
+
+
+
+build-deb-package.sh :
+
+#!/usr/bin/bash
+set -Eeufo pipefail
+bashsible_path_relative=$(dirname "${BASH_SOURCE[0]}")
+bashsible_path_absolute=$(cd $bashsible_path_relative && pwd)
+deb_source_path="${bashsible_path_absolute}/src"
+deb_build_path="${bashsible_path_absolute}/build"
+deb_dir_mode='755'
+deb_exec_mode='755'
+deb_conf_mode='644'
+bashsible_script_path="${deb_source_path}/usr/bin/bashsible"
+bashsible_scripts_path="${deb_source_path}/usr/libexec/bashsible/"
+bashsible_sources_path="${deb_source_path}/usr/lib/bashsible/"
+bashsible_docs_path="${deb_source_path}/usr/share/doc/bashsible/"
+bashsible_comp_path="${deb_source_path}/usr/share/bash-completion/completions/bashsible"
+find $deb_source_path -type d -exec bash -c 'chmod $1 $2 || exit 255' bash $deb_dir_mode {} \;
+chmod $deb_exec_mode $bashsible_script_path
+chmod $deb_conf_mode $bashsible_comp_path
+find $bashsible_scripts_path -type f -exec bash -c 'chmod $1 $2 || exit 255' bash $deb_exec_mode {} \;
+find $bashsible_sources_path -type f -name '*.bash' -exec bash -c 'chmod $1 $2 || exit 255' bash $deb_conf_mode {} \;
+find $bashsible_docs_path -type f -name '*.md' -exec bash -c 'chmod $1 $2 || exit 255' bash $deb_conf_mode {} \;
+dpkg-deb --root-owner-group --threads-max=0 --compression=zstd --compression-level=3 --build $deb_source_path $deb_build_path
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+bashsible --version
+bashsible --list-modules
+
+
+
+#!/bin/bash
+source /usr/lib/bashsible/bash.bash
+
+
+
+
+
+
+
+
+
+
+
+bashsible.bash :
+
+
+list modules
+list commands
+print module api 
+
+
+
+
+
+
+
+
+
 user_name=''
 declare -i with_option=0
 declare -a groups=()
