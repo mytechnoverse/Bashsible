@@ -70,32 +70,103 @@ bashsible_completion() {
 
 
 
-build-deb-package.sh :
+release ???
+
+
+
+
+apt install xorriso
+
+bashsible-build-script.sh :
 
 #!/usr/bin/bash
-set -Eeufo pipefail
-bashsible_path_relative=$(dirname "${BASH_SOURCE[0]}")
-bashsible_path_absolute=$(cd $bashsible_path_relative && pwd)
-deb_source_path="${bashsible_path_absolute}/src"
-deb_build_path="${bashsible_path_absolute}/build"
-deb_dir_mode='755'
-deb_exec_mode='755'
-deb_conf_mode='644'
-bashsible_script_path="${deb_source_path}/usr/bin/bashsible"
-bashsible_scripts_path="${deb_source_path}/usr/libexec/bashsible/"
-bashsible_sources_path="${deb_source_path}/usr/lib/bashsible/"
-bashsible_docs_path="${deb_source_path}/usr/share/doc/bashsible/"
-bashsible_comp_path="${deb_source_path}/usr/share/bash-completion/completions/bashsible"
-find $deb_source_path -type d -exec bash -c 'chmod $1 $2 || exit 255' bash $deb_dir_mode {} \;
-chmod $deb_exec_mode $bashsible_script_path
-chmod $deb_conf_mode $bashsible_comp_path
-find $bashsible_scripts_path -type f -exec bash -c 'chmod $1 $2 || exit 255' bash $deb_exec_mode {} \;
-find $bashsible_sources_path -type f -name '*.bash' -exec bash -c 'chmod $1 $2 || exit 255' bash $deb_conf_mode {} \;
-find $bashsible_docs_path -type f -name '*.md' -exec bash -c 'chmod $1 $2 || exit 255' bash $deb_conf_mode {} \;
-dpkg-deb --root-owner-group --threads-max=0 --compression=zstd --compression-level=3 --build $deb_source_path $deb_build_path
+set -Eeuf -o pipefail
+command -v xorriso >/dev/null || exit 1
+bashsible_dir_mode='755'
+bashsible_script_mode='755'
+bashsible_file_mode='644'
+bashsible_project_relative_path=$(dirname "${BASH_SOURCE[0]}")
+bashsible_project_absolute_path=$(cd $bashsible_project_relative_path && pwd)
+bashsible_build_path="${bashsible_project_absolute_path}/build"
+bashsible_source_path="${bashsible_project_absolute_path}/src"
+bashsible_script_path="${bashsible_source_path}/usr/bin/bashsible"
+bashsible_completion_path="${bashsible_source_path}/usr/share/bash-completion/completions/bashsible"
+bashsible_scripts_path="${bashsible_source_path}/usr/libexec/bashsible/"
+bashsible_modules_path="${bashsible_source_path}/usr/lib/bashsible/"
+bashsible_docs_path="${bashsible_source_path}/usr/share/doc/bashsible/"
+bashsible_source_dirs=$(find $bashsible_source_path -type d -print)
+[[ -z $bashsible_source_dirs ]] || {
+	readarray -t bashsible_source_dirs_list < <(printf '%s\n' "$bashsible_source_dirs")
+	for this_source_dir_path in "${bashsible_source_dirs_list[@]}"
+	do
+		chmod $bashsible_dir_mode $this_source_dir_path
+	done
+}
+chmod $bashsible_script_mode $bashsible_script_path
+chmod $bashsible_file_mode $bashsible_completion_path
+bashsible_source_scripts=$(find $bashsible_scripts_path -type f -print)
+[[ -z $bashsible_source_scripts ]] || {
+	readarray -t bashsible_source_scripts_list < <(printf '%s\n' "$bashsible_source_scripts")
+	for this_source_script_path in "${bashsible_source_scripts_list[@]}"
+	do
+		chmod $bashsible_script_mode $this_source_script_path
+	done
+}
+bashsible_source_modules=$(find $bashsible_modules_path -type f -name '*.bash' -print)
+[[ -z $bashsible_source_modules ]] || {
+	readarray -t bashsible_source_modules_list < <(printf '%s\n' "$bashsible_source_modules")
+	for this_source_module_path in "${bashsible_source_modules_list[@]}"
+	do
+		chmod $bashsible_file_mode $this_source_module_path
+	done
+}
+bashsible_source_docs=$(find $bashsible_docs_path -type f -name '*.md' -print)
+[[ -z $bashsible_source_docs ]] || {
+	readarray -t bashsible_source_docs_list < <(printf '%s\n' "$bashsible_source_docs")
+	for this_source_doc_path in "${bashsible_source_docs_list[@]}"
+	do
+		chmod $bashsible_file_mode $this_source_doc_path
+	done
+}
+dpkg-deb --root-owner-group --threads-max=0 --compression=zstd --compression-level=3 --build $bashsible_source_path $bashsible_build_path
+bashsible_deb_packages=$(find $bashsible_build_path -type f -name '*.deb' -print)
+[[ -z $bashsible_deb_packages ]] || {
+	readarray -t bashsible_deb_packages_list < <(printf '%s\n' "$bashsible_deb_packages")
+	for this_deb_package_path in "$bashsible_deb_packages_list[@]"
+	do
+		chmod $bashsible_file_mode $this_deb_package_path
+	done
+}
+(( ${#bashsible_deb_packages_list[@]} == 1 ))
+bashsible_deb_package_path="${bashsible_deb_packages_list[0]}"
+bashsible_iso_image_path="${bashsible_deb_package_path/%.deb/.iso}"
+xorriso -abort_on FAILURE -return_with SORRY 32 -report_about SORRY -rockridge on -md5 off -joliet off -uid 0 -gid 0 -compliance iso_9660_level=3 -volid BASHSIBLE -outdev $bashsible_iso_image_path -map $bashsible_build_path / -commit -end
+bashsible_deb_checksum_path="${bashsible_deb_package_path}.sha256"
+sha256sum $bashsible_deb_package_path > $bashsible_deb_checksum_path
+bashsible_iso_checksum_path="${bashsible_iso_image_path}.sha256"
+sha256sum $bashsible_iso_image_path > $bashsible_iso_checksum_path
+
+xorriso -indev $bashsible_iso_image_path -ls /
+
+sha256sum --check --strict --quiet $checksum_path
 
 
 
+
+
+lsblk -f ----> /dev/sr0
+
+mkdir -p /mnt/bashsible
+mount -t iso9660 -o ro,nosuid,nodev,noexec /dev/sr0 /mnt/bashsible
+dpkg --install /mnt/bashsible/bashsible*.deb
+umount /mnt/bashsible
+
+
+
+
+
+
+xorriso -indev debian13-tools.iso -pvd_info
 
 
 
