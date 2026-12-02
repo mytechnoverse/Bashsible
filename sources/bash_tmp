@@ -77,11 +77,15 @@ release ???
 
 apt install xorriso
 
-bashsible-build-script.sh :
+release-new-version.sh :
 
 #!/usr/bin/bash
 set -Eeuf -o pipefail
-command -v xorriso >/dev/null || exit 1
+(( $# == 1 ))
+bashsible_new_version=$1
+semantic_versioning_regex='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+[[ $bashsible_new_version =~ $semantic_versioning_regex ]]
+command -v xorriso >/dev/null
 bashsible_dir_mode='755'
 bashsible_script_mode='755'
 bashsible_file_mode='644'
@@ -89,19 +93,36 @@ bashsible_project_relative_path=$(dirname "${BASH_SOURCE[0]}")
 bashsible_project_absolute_path=$(cd $bashsible_project_relative_path && pwd)
 bashsible_build_path="${bashsible_project_absolute_path}/build"
 bashsible_source_path="${bashsible_project_absolute_path}/src"
+bashsible_control_path="${bashsible_source_path}/DEBIAN/control"
 bashsible_script_path="${bashsible_source_path}/usr/bin/bashsible"
 bashsible_completion_path="${bashsible_source_path}/usr/share/bash-completion/completions/bashsible"
 bashsible_scripts_path="${bashsible_source_path}/usr/libexec/bashsible/"
 bashsible_modules_path="${bashsible_source_path}/usr/lib/bashsible/"
 bashsible_docs_path="${bashsible_source_path}/usr/share/doc/bashsible/"
 bashsible_source_dirs=$(find $bashsible_source_path -type d -print)
-[[ -z $bashsible_source_dirs ]] || {
-	readarray -t bashsible_source_dirs_list < <(printf '%s\n' "$bashsible_source_dirs")
-	for this_source_dir_path in "${bashsible_source_dirs_list[@]}"
-	do
-		chmod $bashsible_dir_mode $this_source_dir_path
-	done
-}
+readarray -t bashsible_source_dirs_list < <(printf '%s\n' "$bashsible_source_dirs")
+for this_source_dir_path in "${bashsible_source_dirs_list[@]}"
+do
+	chmod $bashsible_dir_mode $this_source_dir_path
+done
+chmod $bashsible_file_mode $bashsible_control_path
+readarray -t bashsible_control_lines < $bashsible_control_path
+declare -a bashsible_updated_control_lines
+declare -i bashsible_control_version_found=0
+for this_control_line in "${bashsible_control_lines[@]}"
+do
+	if [[ $this_control_line == Version:* ]]
+	then
+		bashsible_control_version_found=1
+		read -r _ bashsible_current_version < <(printf '%s\n' $this_control_line)
+		[[ $bashsible_current_version != $bashsible_new_version ]]
+		bashsible_updated_control_lines+=("Version: ${bashsible_new_version}")
+	else
+		bashsible_updated_control_lines+=("$this_control_line")
+	fi
+done
+(( bashsible_control_version_found ))
+printf '%s\n' "${bashsible_updated_control_lines[@]}" > $bashsible_control_path
 chmod $bashsible_script_mode $bashsible_script_path
 chmod $bashsible_file_mode $bashsible_completion_path
 bashsible_source_scripts=$(find $bashsible_scripts_path -type f -print)
@@ -128,23 +149,38 @@ bashsible_source_docs=$(find $bashsible_docs_path -type f -name '*.md' -print)
 		chmod $bashsible_file_mode $this_source_doc_path
 	done
 }
-dpkg-deb --root-owner-group --threads-max=0 --compression=zstd --compression-level=3 --build $bashsible_source_path $bashsible_build_path
+chmod $bashsible_dir_mode $bashsible_build_path
+bashsible_build_path_files=$(find $bashsible_build_path -type f -print)
+readarray -t bashsible_build_path_files_list < <(printf '%s\n' "$bashsible_build_path_files")
+for this_file_path in "${bashsible_build_path_files_list[@]}"
+do
+	rm --force $this_file_path
+done
+dpkg-deb --root-owner-group --compression=zstd --compression-level=3 --build $bashsible_source_path $bashsible_build_path
 bashsible_deb_packages=$(find $bashsible_build_path -type f -name '*.deb' -print)
-[[ -z $bashsible_deb_packages ]] || {
-	readarray -t bashsible_deb_packages_list < <(printf '%s\n' "$bashsible_deb_packages")
-	for this_deb_package_path in "$bashsible_deb_packages_list[@]"
-	do
-		chmod $bashsible_file_mode $this_deb_package_path
-	done
-}
+[[ -n $bashsible_deb_packages ]]
+readarray -t bashsible_deb_packages_list < <(printf '%s\n' "$bashsible_deb_packages")
+for this_deb_package_path in "${bashsible_deb_packages_list[@]}"
+do
+	chmod $bashsible_file_mode $this_deb_package_path
+done
 (( ${#bashsible_deb_packages_list[@]} == 1 ))
 bashsible_deb_package_path="${bashsible_deb_packages_list[0]}"
 bashsible_iso_image_path="${bashsible_deb_package_path/%.deb/.iso}"
 xorriso -abort_on FAILURE -return_with SORRY 32 -report_about SORRY -rockridge on -md5 off -joliet off -uid 0 -gid 0 -compliance iso_9660_level=3 -volid BASHSIBLE -outdev $bashsible_iso_image_path -map $bashsible_build_path / -commit -end
+read -r bashsible_deb_package_hash _ < <(sha256sum $bashsible_deb_package_path)
+bashsible_deb_package_name=$(basename $bashsible_deb_package_path)
 bashsible_deb_checksum_path="${bashsible_deb_package_path}.sha256"
-sha256sum $bashsible_deb_package_path > $bashsible_deb_checksum_path
+printf '%s  %s\n' $bashsible_deb_package_hash $bashsible_deb_package_name > $bashsible_deb_checksum_path
+read -r bashsible_iso_image_hash _ < <(sha256sum $bashsible_iso_image_path)
+bashsible_iso_image_name=$(basename $bashsible_iso_image_path)
 bashsible_iso_checksum_path="${bashsible_iso_image_path}.sha256"
-sha256sum $bashsible_iso_image_path > $bashsible_iso_checksum_path
+printf '%s  %s\n' $bashsible_iso_image_hash $bashsible_iso_image_name > $bashsible_iso_checksum_path
+
+
+
+
+
 
 xorriso -indev $bashsible_iso_image_path -ls /
 
