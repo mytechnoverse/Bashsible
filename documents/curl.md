@@ -5,6 +5,11 @@ bash ensure-packages-installed.sh curl jc jq
 
 
 
+
+export HTTPS_PROXY inside a bash script instead of specifying the proxy 
+
+
+
 --proxy-basic --proxy http://proxy.internal:80 --config < <(printf 'proxy-user = "%s:%s"\n' $http_proxy_username $http_proxy_password )
 
 

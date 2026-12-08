@@ -5,84 +5,184 @@ npx -y @maximhq/bifrost
 ====================================
 
 
-apt install libatomic1 libstdc++6
-
-https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.xz
-
-
-export HTTPS_PROXY='http://proxy_username:proxy_password@proxy_ip:proxy_port'
-
 ```bash
 #!/usr/bin/bash
 set -Eeuf -o pipefail
-(( $# == 1 ))
-nodejs_url=$1
-
-
-
-
-
-
+shopt -s inherit_errexit
+command -v curl >/dev/null
+command -v jq >/dev/null
 http_proxy_ip=''
-
-password_regex='^[A-Za-z0-9]+$'
 ipv4_regex='^[0-9]{1,3}(\.[0-9]{1,3}){3}$'
-http_proxy_ip=''
-while [[ -z $http_proxy_ip ]]
+while true
 do
-	IFS=. read -r -p "Enter HTTP Proxy IP Address : " http_proxy_ip || {
+	IFS= read -r -p "Enter HTTP Proxy IP Address : " http_proxy_ip || {
 		printf '\n' >&2
-		exit 1
+		false
 	}
-	printf '\n' >&2
-	[[ -n $http_proxy_ip ]] || continue
-	[[ $http_proxy_ip != *' '* && $http_proxy_password != *$'\t'* ]] || {
-		http_proxy_ip=''
+	if [[ -z $http_proxy_ip ]] || [[ $http_proxy_ip == *' '* ]] || [[ $http_proxy_ip == *$'\t'* ]]
+	then
 		continue
-	}
-	[[ $http_proxy_ip =~ $ipv4_regex ]] || {
-		http_proxy_ip=''
-		continue
-	}
-	readarray -t ipv4_octets_list < <(printf '%s\n' $http_proxy_ip)
+	fi
+	[[ $http_proxy_ip =~ $ipv4_regex ]] || continue
+	IFS=. read -r -a ipv4_octets_list < <(printf '%s\n' $http_proxy_ip)
 	for this_ipv4_octet in "${ipv4_octets_list[@]}"
 	do
-		(( this_ipv4_octet >= 0 )) && (( this_ipv4_octet <= 255 ))
+		if (( this_ipv4_octet < 0 )) || (( this_ipv4_octet > 255 ))
+		then
+			continue 2
+		fi
 	done
+	break
+done
+http_proxy_port=''
+port_regex='^[0-9]{1,5}$'
+while true
+do
+	IFS= read -r -p "Enter HTTP Proxy Port Number : " http_proxy_port || {
+		printf '\n' >&2
+		false
+	}
+	if [[ -z $http_proxy_port ]] || [[ $http_proxy_port == *' '* ]] || [[ $http_proxy_port == *$'\t'* ]]
+	then
+		continue
+	fi
+	[[ $http_proxy_port =~ $port_regex ]] || continue
+	if (( 10#$http_proxy_port == 0 )) || (( 10#$http_proxy_port > 65535 ))
+	then
+		continue
+	fi
+	break
+done
+http_proxy_username=''
+credential_regex='^[A-Za-z0-9]+$'
+while true
+do
+	IFS= read -r -p "Enter HTTP Proxy User Name : " http_proxy_username || {
+		printf '\n' >&2
+		false
+	}
+	if [[ -z $http_proxy_username ]] || [[ $http_proxy_username == *' '* ]] || [[ $http_proxy_username == *$'\t'* ]]
+	then
+		continue
+	fi
+	[[ $http_proxy_username =~ $credential_regex ]] || continue
+	break
 done
 http_proxy_password=''
-while [[ -z $http_proxy_password ]]
+while true
 do
 	IFS= read -r -s -p "Enter HTTP Proxy Password : " http_proxy_password || {
 		printf '\n' >&2
-		exit 1
+		false
 	}
 	printf '\n' >&2
-	[[ -n $http_proxy_password ]] || continue
-	[[ $http_proxy_password =~ $password_regex ]] || {
-		http_proxy_password=''
+	if [[ -z $http_proxy_password ]] || [[ $http_proxy_password == *' '* ]] || [[ $http_proxy_password == *$'\t'* ]]
+	then
 		continue
-	}
+	fi
+	[[ $http_proxy_password =~ $credential_regex ]] || continue
+	break
 done
+HTTPS_PROXY="http://${http_proxy_username}:${http_proxy_password}@${http_proxy_ip}:${http_proxy_port}"
+export HTTPS_PROXY
+
+nodejs_ver=''
+nodejs_pkg_name='bifrost'
+nodejs_pkg_ver=''
+nodejs_mod_name='@maximhq/bifrost'
+
+nodejs_api_url='https://nodejs.org/dist/index.json'
+nodejs_api_res=$(curl --ipv4 --http2 --tlsv1.3 --silent --show-error --fail-with-body --connect-timeout 3 --location --url $nodejs_api_url --compressed)
+nodejs_last_lts_ver=$(jq --raw-output 'first( .[] | select( .lts != false ) | .version )' < <(printf '%s' "$nodejs_api_res"))
+[[ -n $nodejs_last_lts_ver ]]
+nodejs_tar_url="https://nodejs.org/dist/${nodejs_last_lts_ver}/node-${nodejs_last_lts_ver}-linux-x64.tar.xz"
 
 
 
 
 
+PS LEAK !!!!!! supply the proxy using the process substitution method
 
 
 
 
-mkdir /var/tmp/bifrost
-mkdir /var/tmp/bifrost/build
-mkdir /var/tmp/bifrost/downloads
-mkdir /var/tmp/bifrost/src
-mkdir /var/tmp/bifrost/src/DEBIAN
-mkdir /var/tmp/bifrost/src/usr/lib/bifrost/nodejs-runtime
-mkdir /var/tmp/bifrost/src/usr/lib/bifrost/nodejs-app
-mkdir /var/tmp/bifrost/src/usr/lib/systemd/system
-mkdir /var/tmp/bifrost/src/var/lib/bifrost
+dir_mode='755'
+script_mode='755'
+file_mode='644'
 
+tmp_pref='/var/tmp'
+[[ -d $tmp_pref ]] || mkdir $tmp_pref
+nodejs_pkg_tmp_pref="${tmp_pref}/${nodejs_pkg_name}"
+mkdir $nodejs_pkg_tmp_pref
+nodejs_tar_path="${nodejs_pkg_tmp_pref}/nodejs.tar.xz"
+
+curl --ipv4 --http2 --tlsv1.3 --silent --show-error --fail-with-body --connect-timeout 3 --location --url $nodejs_tar_url --output $nodejs_tar_path
+
+
+nodejs_pkg_src_pref="${nodejs_pkg_tmp_pref}/src"
+mkdir $nodejs_pkg_src_pref
+nodejs_pkg_src_deb_pref="${nodejs_pkg_src_pref}/DEBIAN"
+mkdir $nodejs_pkg_src_deb_pref
+nodejs_pkg_src_deb_control_path="${nodejs_pkg_src_deb_pref}/control"
+touch $nodejs_pkg_src_deb_control_path
+nodejs_pkg_src_deb_postinst_path="${nodejs_pkg_src_deb_pref}/postinst"
+touch $nodejs_pkg_src_deb_postinst_path
+nodejs_pkg_src_conf_pref="${nodejs_pkg_src_pref}/etc/${nodejs_pkg_name}"
+mkdir -p $nodejs_pkg_src_conf_pref
+nodejs_pkg_src_conf_path="${nodejs_pkg_src_conf_pref}/${nodejs_pkg_name}.json"
+touch $nodejs_pkg_src_conf_path
+nodejs_pkg_src_sysd_env_path="${nodejs_pkg_src_conf_pref}/${nodejs_pkg_name}-env.conf"
+touch $nodejs_pkg_src_sysd_env_path
+nodejs_pkg_src_runt_pref="${nodejs_pkg_src_pref}/usr/lib/nodejs-runtime"
+mkdir -p $nodejs_pkg_src_runt_pref
+
+tar --extract --strip-components=1 --file $nodejs_tar_path --directory=$nodejs_pkg_src_runt_pref
+
+nodejs_pkg_src_runt_npm_path="${nodejs_pkg_src_runt_pref}/bin/npm"
+chmod $script_mode $nodejs_pkg_src_runt_npm_path
+
+
+
+
+
+nodejs_mod_info=$(command $nodejs_pkg_src_runt_npm_path install --loglevel=error --no-progress --dry-run --json $nodejs_mod_name)
+nodejs_mod_ver=$(jq --raw-output --arg nodejs_mod_name $nodejs_mod_name '.added[] | select(.name == $nodejs_mod_name) | .version' < <(printf '%s\n' "$nodejs_mod_info"))
+[[ -n $nodejs_mod_ver ]]
+nodejs_pkg_ver=$nodejs_mod_ver
+
+nodejs_pkg_src_runt_node_path="${nodejs_pkg_src_runt_pref}/bin/node"
+chmod $script_mode $nodejs_pkg_src_runt_node_path
+ldd $nodejs_pkg_src_runt_node_path 1>/dev/null
+
+
+nodejs_ver=$(node --version)
+
+
+
+
+nodejs_pkg_src_root_pref="${nodejs_pkg_src_pref}/usr/lib/nodejs-app"
+mkdir $nodejs_pkg_src_root_pref
+
+
+nodejs_pkg_src_root_manifest_path="${nodejs_pkg_src_root_pref}/package.json"
+touch $nodejs_pkg_src_root_manifest_path
+jq --null-input --raw-output --arg nodejs_pkg_name $nodejs_pkg_name --arg nodejs_pkg_ver $nodejs_pkg_ver '{name: $nodejs_pkg_name, version: $nodejs_pkg_ver, private: true}' > $nodejs_pkg_src_root_manifest_path
+
+command $nodejs_pkg_src_runt_npm_path --prefix $nodejs_pkg_src_root_pref install --loglevel=error --no-progress --omit=dev --save-exact $nodejs_mod_name
+
+nodejs_pkg_src_sysd_svc_pref="${nodejs_pkg_src_pref}/usr/lib/systemd/system"
+mkdir -p $nodejs_pkg_src_sysd_svc_pref
+nodejs_pkg_src_sysd_svc_path="${nodejs_pkg_src_sysd_svc_pref}/${nodejs_pkg_name}.service"
+touch $nodejs_pkg_src_sysd_svc_path
+
+nodejs_pkg_build_pref="${nodejs_pkg_tmp_pref}/build"
+mkdir $nodejs_pkg_build_pref
+
+dpkg-deb --root-owner-group --compression=zstd --compression-level=3 --build $nodejs_pkg_src_pref $nodejs_pkg_build_pref
+
+
+# exit trap
+rm --recursive --force /var/tmp/bifrost
 
 ```
 
@@ -97,9 +197,7 @@ mkdir /var/tmp/bifrost/src/var/lib/bifrost
 
 
 
-
-proxy_ip
-proxy_username
+ 
 
 
 
@@ -111,39 +209,8 @@ proxy_username
 
 
 
-unset HTTPS_PROXY
-rm --recursive --force /var/tmp/bifrost
 
-
-
-curl --location --output /var/tmp/bifrost/downloads/nodejs.tar.xz --url $nodejs_url
-tar --extract --strip-components=1 --file /var/tmp/bifrost/downloads/nodejs.tar.xz --directory=/var/tmp/bifrost/src/usr/lib/bifrost/nodejs-runtime
-
-chmod 755 /var/tmp/usr/lib/bifrost/nodejs-runtime/bin/npm
-chmod 755 /var/tmp/usr/lib/bifrost/nodejs-runtime/bin/node
-ldd /var/tmp/bifrost/src/usr/lib/bifrost/nodejs-runtime/bin/node 1>/dev/null
-
-
-jq --null-input --arg name bifrost --arg version 1.6.3 '{name: $name, version: $version, private: true}' > /var/tmp/bifrost/src/usr/lib/bifrost/nodejs-app/package.json
-
-
-
-
-
-
-
-
-
-
-
-/var/tmp/usr/lib/bifrost/nodejs-runtime/bin/npm --prefix /var/tmp/bifrost/src/usr/lib/bifrost/nodejs-app install --omit=dev --no-audit --no-fund --save-exact @maximhq/bifrost
-
-dpkg-deb --root-owner-group --compression=zstd --compression-level=3 --build /var/tmp/bifrost/src bifrost/build
-
-
-
-
-
+/etc/bifrost/config.json :
 
 
 
@@ -152,19 +219,16 @@ dpkg-deb --root-owner-group --compression=zstd --compression-level=3 --build /va
 supplying PostgreSQL password using systemd-creds ....
 
 
-
-
-/usr/lib/bifrost/config.json
-
-
 bifrost/src/DEBIAN/control :
 
 Package: bifrost
 Version: 1.6.3
 Architecture: amd64
-Maintainer: Bashsible <noreply@bashsible.com>
+Maintainer: Bifrost <noreply@bifrost.com>
 Description: Bifrost AI Gateway [ Node JS 26.14.0 ]
+Depends: libatomic1, libstdc++6
 
+bifrost/src/DEBIAN/postinst :
 
 
 
@@ -180,13 +244,11 @@ Wants=network-online.target
 Type=exec
 User=bifrost
 Group=bifrost
-SyslogLevel=info
 StandardOutput=journal
 StandardError=journal
 Restart=on-failure
 RestartSec=5s
-Environment="NODE_ENV=production"
-ExecStart=/usr/lib/bifrost/nodejs-runtime/bin/node /usr/lib/bifrost/nodejs-app/node_modules/@maximhq/bifrost/dist/index.js -app-dir /var/lib/bifrost
+ExecStart=/usr/lib/bifrost/nodejs-runtime/bin/node /usr/lib/bifrost/nodejs-app/node_modules/@maximhq/bifrost/dist/index.js -app-dir /etc/bifrost
 
 [Install]
 WantedBy=multi-user.target
@@ -195,20 +257,18 @@ WantedBy=multi-user.target
 
 
 
+
+inside the bifrost-env.conf :
+
+NODE_ENV=production
 -host 0.0.0.0 -port 8080 ???
 
 
-
-# Environment=NODE_ENV=production
-
-
-
-
+inside postinst :
 
 groupadd --system bifrost
 useradd --system --gid bifrost --no-create-home --shell /usr/sbin/nologin bifrost
-
-
+systemctl daemon-reload
 
 
 /usr/lib/bifrost/config.json :
@@ -224,7 +284,7 @@ useradd --system --gid bifrost --no-create-home --shell /usr/sbin/nologin bifros
 
 
 
-systemctl daemon-reload
+
 systemctl enable bifrost.service
 systemctl start bifrost.service
 
