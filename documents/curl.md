@@ -6,6 +6,31 @@ bash ensure-packages-installed.sh curl jc jq
 
 
 
+can i specify proxychains config with process substitution ??
+
+specify apt-get config inline ???
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 export HTTPS_PROXY inside a bash script instead of specifying the proxy 
 
 
