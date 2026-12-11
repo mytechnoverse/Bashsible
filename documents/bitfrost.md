@@ -1,10 +1,257 @@
 
 
+
+
+export HTTPS_PROXY
+
+for containers : apt-get install --no-install-recommends systemd
+
 npx -y @maximhq/bifrost
+
+===============================================================================================================
+
+create a different user and group for each systemd service having credentials
+public values like listening ip and port should be supplied in a key=value pair env file ( chown root , chmod 644 , /etc/svc_name/cred-name.env )
+load env file using ( EnvironmentFile= )
+encrypt each credential inside a seperate systemd cred file ( chown root , chmod 644 , /etc/svc_name/cred-name.cred )
+load the creds using ( LoadCredentialEncrypted= ) and export them using wrapper script .
+
+Supplying encrypted secret value to systemd service ( Ranked ) :
+
+1. secret value inside file as path as ENV variable :
+
+most secure
+example : password files
+
+systemd unit file : 
+
+Environment=CRED_NAME_FILE=%d/cred_name
+
+2. secret value inside file as path :
+
+secure
+example : TLS private keys
+
+systemd unit file :
+
+Environment=CRED_NAME_PATH=%d/cred_name
+
+systemd service config file :
+
+/run/credentials/svc_name.service/cred_name
+
+3. secret value inside ENV variable :
+
+least secure
+needs wrapper script
+needs seperate uid and gid for the systemd service
+example : password
+
+systemd unit file :
+
+User=svc_name
+Group=svc_name
+ExecStart=run-service-with-credentials svc_bin_path
+
+===============================================================================================================
+
+printf '%s' "postgres_bifrost_pass" | systemd-creds encrypt --name=postgres-pass - /etc/bifrost/postgres-pass.cred
+printf '%s' "proxy_bifrost_pass" | systemd-creds encrypt --name=proxy-pass - /etc/bifrost/proxy-pass.cred
+printf '%s' "postgres_bifrost_user" | systemd-creds encrypt --name=postgres-user - /etc/bifrost/postgres_user.cred
+printf '%s' "proxy_bifrost_user" | systemd-creds encrypt --name=proxy-user - /etc/bifrost/proxy_user.cred
+
+User=bifrost
+Group=bifrost
+LoadCredentialEncrypted=postgres-pass:/etc/bifrost/postgres-pass.cred
+Environment=POSTGRES_PASS_FILE=%d/postgres-pass
+LoadCredentialEncrypted=proxy-pass:/etc/bifrost/proxy-pass.cred
+LoadCredentialEncrypted=postgres_user:/etc/bifrost/postgres-user.cred
+LoadCredentialEncrypted=proxy-user:/etc/bifrost/proxy-user.cred
+
+
+run-service-with-credentials :
+
+```bash
+#!/usr/bin/bash
+set -Eeuf -o pipefail
+shopt -s inherit_errexit
+(( $# >= 1 ))
+declare -p CREDENTIALS_DIRECTORY &>/dev/null
+[[ -n $CREDENTIALS_DIRECTORY ]]
+[[ -d $CREDENTIALS_DIRECTORY ]]
+readarray -t sysd_svc_creds_list < <(find $CREDENTIALS_DIRECTORY -mindepth 1 -maxdepth 1 -type f -print)
+(( ${#sysd_svc_creds_list[@]} ))
+cred_name_regex='^[a-z-]*$'
+for this_cred_path in "${sysd_svc_creds_list[@]}"
+do
+	[[ -r $this_cred_path ]]
+	this_cred_name="${this_cred_path##*/}"
+	[[ $this_cred_name =~ $cred_name_regex ]]
+	this_cred_name="${this_cred_name//-/_}"	
+	this_cred_env_var_name="${this_cred_name^^}"
+	if ! declare -p "${this_cred_env_var_name}_FILE" 1>/dev/null && ! declare -p "${this_cred_env_var_name}_PATH" 1>/dev/null
+	then
+		this_cred_value=$(< "$this_cred_path")
+		[[ -n $this_cred_value ]]
+		export "$this_cred_env_var_name"="$this_cred_value"
+	fi
+done
+exec "$@"
+```
+
+{
+	"config_store" : {
+		"config" : {
+			"user": "env.PG_USER" ,
+			"password_command": {
+				"command": "/bin/sh" ,
+				"args": [
+					"-c" ,
+					"cat $POSTGRES_PASS_FILE"
+				]
+			},
+		}
+	},
+	"proxy_config": {
+		"type": "http",
+		"url": "http://proxy.company.com:8080",
+		"username": "env.PROXY_USER",
+		"password": "env.PROXY_PASS"
+	}
+}
+
+
+
+service_name cred_name -> prompt
+
+add-service-credential 
+
+```bash
+#!/usr/bin/bash
+set -Eeuf -o pipefail
+shopt -s inherit_errexit
+command -v systemd-creds >/dev/null
+```
+
+create-service_environment service_name env1 env2 ...
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+```bash
+#!/usr/bin/bash
+set -Eeuf -o pipefail
+shopt -s inherit_errexit
+(( $# >= 1 ))
+declare -p CREDENTIALS_DIRECTORY &>/dev/null
+[[ -n $CREDENTIALS_DIRECTORY ]]
+[[ -d $CREDENTIALS_DIRECTORY ]]
+sysd_svc_sec_env_file_path="${CREDENTIALS_DIRECTORY%/}/sec_env"
+[[ -r $sysd_svc_sec_env_file_path ]]
+sysd_svc_sec_env_file=$(< "$sysd_svc_sec_env_file_path")
+[[ -n $sysd_svc_sec_env_file ]]
+printf '%s\n' "$sysd_svc_sec_env_file" | readarray -t sysd_svc_sec_env_list 
+for this_sec_env_line in "${sysd_svc_sec_env_list[@]}"
+do
+	printf '%s\n' "$this_sec_env_line" | IFS='=' read -r sysd_svc_sec_env_var_name sysd_svc_sec_env_var_value
+	if [[ -z $sysd_svc_sec_env_var_name ]] || [[ $sysd_svc_sec_env_var_name == \#* ]]
+	then
+		continue
+	fi
+	export "$sysd_svc_sec_env_var_name"="$sysd_svc_sec_env_var_value"
+done
+exec "$@"
+```
+
+
+
+
+
+
+
+
+
+
+
 
 ====================================
 
-if systemd not installed : apt-get install --no-install-recommends systemd
+
+script 1 : 
+
+create-service-environment service_name env_var_names... 
+
+service_name is for /etc/service_name
+
+script 2 :
+
+create-service-credentials service_name env_var_names...
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+svc_name cred_var_name cred_val 
+
+
+
+cred_name env_var_name secret_val
+
+
+
+
+
 
 
 ```bash
@@ -357,7 +604,7 @@ Version: 1.6.3
 Architecture: amd64
 Maintainer: Bifrost <noreply@bifrost.com>
 Description: Bifrost AI Gateway [ Node JS 26.14.0 ]
-Depends: libatomic1, libstdc++6
+Depends: systemd, libatomic1, libstdc++6
 
 bifrost/src/DEBIAN/postinst :
 
@@ -495,7 +742,11 @@ table inet proxy_guard {
     }
 }
 
+example service http proxy setup :
 
+
+printf '%s' "http://abc:abc@172.16.1.1:8080" | systemd-creds encrypt --name=bifrost-proxy - /etc/bifrost/bifrost-proxy.cred
+LoadCredentialEncrypted=https_proxy:/etc/bifrost/bifrost-proxy.cred
 
 
 black list prompts :
