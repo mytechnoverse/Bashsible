@@ -8,6 +8,55 @@ for containers : apt-get install --no-install-recommends systemd
 
 npx -y @maximhq/bifrost
 
+
+
+
+
+
+
+
+
+curl
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+apt install postgresql postgresql-client
+
+
+
+
+
+
+
+
+
 ===============================================================================================================
 
 create a different user and group for each systemd service having credentials
@@ -34,7 +83,7 @@ example : TLS private keys
 
 systemd unit file :
 
-Environment=CRED_NAME_PATH=%d/cred_name
+Environment=CRED_NAME_TLS_KEY_FILE=%d/cred_name
 
 systemd service config file :
 
@@ -89,12 +138,11 @@ do
 	[[ $this_cred_name =~ $cred_name_regex ]]
 	this_cred_name="${this_cred_name//-/_}"	
 	this_cred_env_var_name="${this_cred_name^^}"
-	if ! declare -p "${this_cred_env_var_name}_FILE" 1>/dev/null && ! declare -p "${this_cred_env_var_name}_PATH" 1>/dev/null
-	then
+	declare -p "${this_cred_env_var_name}_FILE" 1>/dev/null || {
 		this_cred_value=$(< "$this_cred_path")
 		[[ -n $this_cred_value ]]
 		export "$this_cred_env_var_name"="$this_cred_value"
-	fi
+	}
 done
 exec "$@"
 ```
