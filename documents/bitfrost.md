@@ -10,53 +10,6 @@ npx -y @maximhq/bifrost
 
 
 
-
-
-
-
-
-
-curl
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-apt install postgresql postgresql-client
-
-
-
-
-
-
-
-
-
 ===============================================================================================================
 
 create a different user and group for each systemd service having credentials
@@ -74,7 +27,7 @@ example : password files
 
 systemd unit file : 
 
-Environment=CRED_NAME_FILE=%d/cred_name
+Environment=CREDNAMEFILE=%d/cred_name
 
 2. secret value inside file as path :
 
@@ -83,7 +36,7 @@ example : TLS private keys
 
 systemd unit file :
 
-Environment=CRED_NAME_TLS_KEY_FILE=%d/cred_name
+Environment=CREDNAMETLSKEYFILE=%d/cred_name
 
 systemd service config file :
 
@@ -138,7 +91,7 @@ do
 	[[ $this_cred_name =~ $cred_name_regex ]]
 	this_cred_name="${this_cred_name//-/_}"	
 	this_cred_env_var_name="${this_cred_name^^}"
-	declare -p "${this_cred_env_var_name}_FILE" 1>/dev/null || {
+	declare -p "${this_cred_env_var_name}FILE" 1>/dev/null || {
 		this_cred_value=$(< "$this_cred_path")
 		[[ -n $this_cred_value ]]
 		export "$this_cred_env_var_name"="$this_cred_value"
