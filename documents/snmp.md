@@ -201,6 +201,13 @@ Prefix + character length + ( nfs_mount_check ) in ASCII decimal
 
 
 
+proc hide :
+
+usermod -aG proc-hide Debian-snmp
+
+systemctl restart snmpd.service
+
+
 
 
 

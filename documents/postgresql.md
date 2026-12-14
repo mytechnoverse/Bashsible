@@ -1,15 +1,76 @@
 
-```bash
-apt update
-apt install curl
-```
-
-install-postgre-repo :
+Create `enable-process-isolation.sh` :
 
 ```bash
 #!/usr/bin/bash
 set -Eeuf -o pipefail
 shopt -s inherit_errexit
+script_error_trap() {
+    local script_exit_code=$1 script_line_number=$2 script_bash_command=$3
+    printf 'Error : Line %s : %s [ %s ]\n' $script_line_number "$script_bash_command" $script_exit_code >&2
+}
+trap 'script_error_trap $? $LINENO "$BASH_COMMAND"' ERR
+proc_hide_grp_name='proc-hide'
+groupadd --force $proc_hide_grp_name || groupadd --system $proc_hide_grp_name
+proc_hide_grp_ent_line=$(getent group $proc_hide_grp_name)
+IFS=':' read -r _ _ proc_hide_grp_id _ <<< "$proc_hide_grp_ent_line"
+proc_path_def_mnt_opts=$(findmnt --noheadings --output OPTIONS --mountpoint /proc)
+proc_path_new_mnt_opts="remount,${proc_path_def_mnt_opts},hidepid=1,gid=${proc_hide_grp_id}"
+IFS='' read -r -d $'\x1c' sysd_svc_proc_hide_unit_file <<-EOF
+	[Unit]
+	Description=Restrict access to other users process environment variables and cli options
+	DefaultDependencies=no
+	After=local-fs.target systemd-remount-fs.service
+	Before=basic.target
+	
+	[Service]
+	Type=oneshot
+	ExecStart=/usr/bin/mount --types proc --options $proc_path_new_mnt_opts proc /proc
+	RemainAfterExit=yes
+	
+	[Install]
+	WantedBy=basic.target
+$(printf '\x1c')
+EOF
+proc_hide_svc_name='proc-hide.service'
+sysd_svc_pref='/etc/systemd/system'
+sysd_svc_proc_hide_unit_path="${sysd_svc_pref}/${proc_hide_svc_name}"
+printf '%s' "$sysd_svc_proc_hide_unit_file" > $sysd_svc_proc_hide_unit_path
+systemctl daemon-reload
+systemctl is-enabled --quiet $proc_hide_svc_name || systemctl enable $proc_hide_svc_name
+IFS='' read -r -d $'\x1c' sysd_svc_logd_drpn_file <<-EOF
+	[Service]
+	SupplementaryGroups=$proc_hide_grp_name
+$(printf '\x1c')
+EOF
+sysd_svc_logd_name='systemd-logind.service'
+sysd_svc_logd_drpn_pref="/etc/systemd/system/${sysd_svc_logd_name}.d"
+mkdir $sysd_svc_logd_drpn_pref
+sysd_svc_logd_drpn_file_path="${sysd_svc_logd_drpn_pref}/${proc_hide_grp_name}.conf"
+systemctl daemon-reload
+```
+
+```bash
+bash enable-proc-isolation
+systemctl reboot
+```
+
+```bash
+apt update
+apt install curl
+```
+
+Create `install-postgresql-repo.sh` :
+
+```bash
+#!/usr/bin/bash
+set -Eeuf -o pipefail
+shopt -s inherit_errexit
+script_error_trap() {
+    local script_exit_code=$1 script_line_number=$2 script_bash_command=$3
+    printf 'Error : Line %s : %s [ %s ]\n' $script_line_number "$script_bash_command" $script_exit_code >&2
+}
+trap 'script_error_trap $? $LINENO "$BASH_COMMAND"' ERR
 command -v curl >/dev/null
 apt_repo_name='postgre'
 apt_repo_key_url='https://www.postgresql.org/media/keys/ACCC4CF8.asc'
@@ -45,15 +106,21 @@ printf '%s' "$apt_repo_pref_file" > $apt_repo_pref_path
 ```
 
 ```bash
+bash install-postgresql-repo.sh
 apt update
 ```
 
-list-postgre-packages :
+Create `list-postgre-packages.sh` :
 
 ```bash
 #!/usr/bin/bash
 set -Eeuf -o pipefail
 shopt -s inherit_errexit
+script_error_trap() {
+    local script_exit_code=$1 script_line_number=$2 script_bash_command=$3
+    printf 'Error : Line %s : %s [ %s ]\n' $script_line_number "$script_bash_command" $script_exit_code >&2
+}
+trap 'script_error_trap $? $LINENO "$BASH_COMMAND"' ERR
 apt::get_meta_pkg_deps() {
 	(( $# == 3 ))
 	local apt_meta_pkg_name=$1
@@ -78,6 +145,7 @@ apt::get_meta_pkg_deps() {
 }
 platform_dist_ver_name=$(source /etc/os-release && printf '%s\n' $VERSION_CODENAME)
 postgre_apt_repo_sut_name="${platform_dist_ver_name}-pgdg"
+postgre_apt_real_pkgs_list=()
 postgre_srv_apt_meta_pkg_name='postgresql'
 postgre_srv_apt_meta_pkg_regex='^postgresql-[0-9]+$'
 postgre_srv_meta_pkg_deps_list=()
@@ -86,7 +154,7 @@ for this_dep_name in "${postgre_srv_meta_pkg_deps_list[@]}"
 do
 	if [[ $this_dep_name =~ $postgre_srv_apt_meta_pkg_regex ]] 
 	then
-		printf '%s\n' $this_dep_name
+		postgre_apt_real_pkgs_list+=( $this_dep_name )
 		break
 	fi
 done
@@ -98,10 +166,88 @@ for this_dep_name in "${postgre_clt_meta_pkg_deps_list[@]}"
 do
 	if [[ $this_dep_name =~ $postgre_clt_apt_meta_pkg_regex ]] 
 	then
-		printf '%s\n' $this_dep_name
+		postgre_apt_real_pkgs_list+=( $this_dep_name )
 		break
 	fi
 done
+printf '%s\n' "${postgre_apt_real_pkgs_list[*]}"
+```
+
+
+```bash
+apt install $(bash list-postgre-packages.sh)
+apt install openssl
+```
+
+Create `create-postgres-database.sh` :
+
+```bash
+#!/usr/bin/bash
+set -Eeuf -o pipefail
+shopt -s inherit_errexit
+script_error_trap() {
+    local script_exit_code=$1 script_line_number=$2 script_bash_command=$3
+    printf 'Error : Line %s : %s [ %s ]\n' $script_line_number "$script_bash_command" $script_exit_code >&2
+}
+trap 'script_error_trap $? $LINENO "$BASH_COMMAND"' ERR
+script_exit_trap() {
+	declare -p postgre_trans_tmp_pref &>/dev/null || return
+	[[ ! -d $postgre_trans_tmp_pref ]] || rm --recursive --force $postgre_trans_tmp_pref
+}
+trap script_exit_trap EXIT INT TERM
+command -v openssl >/dev/null
+bash::prom_user() {
+	(( $# == 3 ))
+	local -n prom_var_ref=$1
+	local -n prom_str_ref=$2
+	local -n prom_rgx_ref=$3
+	while true
+	do
+		IFS= read -r -p "$prom_str_ref" prom_var_ref
+		if [[ -n $prom_var_ref ]] && [[ $prom_var_ref =~ $prom_rgx_ref ]]
+		then
+			break
+		fi
+	done
+}
+bash::prom_user_sec() {
+	(( $# == 3 ))
+	local -n prom_var_ref=$1
+	local -n prom_str_ref=$2
+	local -n prom_rgx_ref=$3
+	while true
+	do
+		IFS= read -r -s -p "$prom_str_ref" prom_var_ref
+		printf '\n' >&2
+		if [[ -n $prom_var_ref ]] && [[ $prom_var_ref =~ $prom_rgx_ref ]]
+		then
+			break
+		fi
+	done
+}
+postgre_super_user_name='postgres'
+postgre_main_db_name='postgres'
+postgre_pass_file_mode='600'
+postgre_name_rgx='^[A-Za-z_]*$'
+postgre_pass_rgx='^[A-Za-z0-9_-]+={0,2}$'
+postgre_super_user_pass=''
+postgre_super_user_pass_prom="Enter PostgreSQL Admin User Password : "
+bash::prom_user_sec postgre_super_user_pass postgre_super_user_pass_prom postgre_pass_rgx
+postgre_user_name=''
+postgre_user_prom="Enter PostgreSQL Application User Name : "
+bash::prom_user postgre_user_name postgre_user_prom postgre_name_rgx 
+postgre_user_pass=''
+postgre_user_pass_prom="Enter PostgreSQL Application User Password : "
+bash::prom_user_sec postgre_user_pass postgre_user_pass_prom postgre_pass_rgx
+postgre_db_name=''
+postgre_db_name_prom="Enter PostgreSQL Application Database Name : "
+bash::prom_user postgre_db_name postgre_db_name_prom postgre_name_rgx
+postgre_trans_tmp_pref=$(mktemp --directory)
+postgre_pass_file_tmp_path="${postgre_trans_tmp_pref}/.pgpass"
+touch $postgre_pass_file_tmp_path
+chmod $postgre_pass_file_mode $postgre_pass_file_tmp_path
+printf '*:*:%s:%s:%s\n' $postgre_main_db_name $postgre_super_user_name $postgre_super_user_pass >> $postgre_pass_file_tmp_path
+export PGPASSFILE=$postgre_pass_file_tmp_path
 ```
 
 
@@ -132,36 +278,148 @@ done
 
 
 
-hostname:port:database:username:password
-
-export PGPASSFILE
 
 
 
 
 
 
-#!/usr/bin/bash
-set -Eeuf -o pipefail
-shopt -s inherit_errexit
-postgre::is_name_valid() {
-	(( $# == 1 ))
-	local postgre_name=$1
-	postgre_name_regex='^[A-Za-z_]*$'
-	[[ $postgre_name =~ $postgre_name_regex ]]
-}
-postgre::is_pass_valid() {
-	(( $# == 1 ))
-	local -n postgre_pass_ref=$1
-	postgre_pass_regex='^[a-zA-Z0-9]*$'
-	[[ $postgre_pass_ref =~ $postgre_pass_regex ]]
-}
-postgres_super_user_name='postgres'
-postgres_main_db_name='postgres'
-postgre::is_name_valid $postgre_db_name
-postgre::is_name_valid $postgre_db_user
-postgre::is_pass_valid postgre_db_pass
-psql --no-psqlrc -v ON_ERROR_STOP=1 --username=$postgres_super_user_name --dbname=$postgres_main_db_name <<-EOSQL
+
+
+
+
+
+sysd::ensu_svc_conf_appl() {}
+
+systemctl is-active --quiet $proc_hide_svc_name || systemctl start $proc_hide_svc_name
+
+
+
+
+sha256 base64 url encode for pass
+
+base64 url padded
+
+
+
+list postgre databases
+
+
+
+
+create-
+
+```bash
+
+
+
+
+
+
+postgres_scram_salt_hex=$(openssl rand -hex 16)
+
+
+postgre_scram_pass_hex=$(openssl kdf -keylen 32 -kdfopt digest:sha256 -kdfopt pass:$postgre_super_user_pass -kdfopt hexsalt:$postgres_scram_salt -kdfopt iter:4096 PBKDF2)
+
+hexpass
+
+def : hex stdout
+
+
+
+
+SALTED_PW_B64=$( | openssl base64 -A)
+
+
+SaltedPassword = PBKDF2‑HMAC‑SHA256( password , salt , iterations , keylen=32 )
+ClientKey = HMAC( SaltedPassword , "Client Key" )
+StoredKey = sha256( ClientKey )
+ServerKey : Base64‑encoded HMAC( SaltedPassword , "Server Key" )
+
+
+
+clit_key
+stor_key
+serv_key
+
+"SCRAM-SHA-256\$4096:${postgre_scram_salt_b64}\$<StoredKey>:<ServerKey>"
+
+
+
+
+
+
+
+
+
+
+postgres_scram_salt_b64=$(printf '%s' $postgres_scram_salt | openssl base64 -A)
+
+
+
+
+
+
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+psql --no-password --no-psqlrc -v ON_ERROR_STOP=1 --username=$postgres_super_user_name --dbname=$postgres_main_db_name <<-EOSQL
 	BEGIN ;
 	CREATE ROLE "$postgre_db_user" WITH LOGIN PASSWORD '${postgre_db_pass}' ;
 	COMMIT ;
@@ -172,38 +430,13 @@ EOSQL
 
 
 
-solutions :
-
-1. running script under postgres user 
-
-sudo -u postgres
-
-2.tmpfs pass file :
-
-
-
-file 600
-dir 700
 
 
 
 
-TMPDIR_SECURE=$(mktemp -d)
-PGPASSFILE_PATH="$TMPDIR_SECURE/pgpass"
-touch $PGPASSFILE_PATH
-chmod 600 "$PGPASSFILE_PATH"
 
-cleanup() {
-    rm -f "${PGPASSFILE_PATH:-}" 2>/dev/null || true
-    rmdir "${TMPDIR_SECURE:-}" 2>/dev/null || true
-}
-trap cleanup EXIT INT TERM
 
-printf '*:*:*:%s:%s\n' "$postgres_super_user_name" "$pg_super_pass" >> "$PGPASSFILE_PATH"
 
-printf '*:*:*:%s:%s\n' "$postgre_db_user" "$postgre_db_pass" >> "$PGPASSFILE_PATH"
-
-export PGPASSFILE="$PGPASSFILE_PATH"
 
 
 psql --no-psqlrc -v ON_ERROR_STOP=1 --username="$postgres_super_user_name" --dbname="$postgres_main_db_name" <<-EOSQL
@@ -213,20 +446,6 @@ psql --no-psqlrc -v ON_ERROR_STOP=1 --username="$postgres_super_user_name" --dbn
     COMMIT;
     CREATE DATABASE "$postgre_db_name" OWNER "$postgre_db_user";
 EOSQL
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
