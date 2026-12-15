@@ -203,7 +203,7 @@ bash::prom_user() {
 	local -n prom_rgx_ref=$3
 	while true
 	do
-		IFS= read -r -p "$prom_str_ref" prom_var_ref
+		IFS= read -r -p "$prom_str_ref" prom_var_ref </dev/tty
 		if [[ -n $prom_var_ref ]] && [[ $prom_var_ref =~ $prom_rgx_ref ]]
 		then
 			break
@@ -217,7 +217,7 @@ bash::prom_user_sec() {
 	local -n prom_rgx_ref=$3
 	while true
 	do
-		IFS= read -r -s -p "$prom_str_ref" prom_var_ref
+		IFS= read -r -s -p "$prom_str_ref" prom_var_ref </dev/tty
 		printf '\n' >&2
 		if [[ -n $prom_var_ref ]] && [[ $prom_var_ref =~ $prom_rgx_ref ]]
 		then
@@ -229,7 +229,7 @@ postgre_super_user_name='postgres'
 postgre_main_db_name='postgres'
 postgre_pass_file_mode='600'
 postgre_name_rgx='^[A-Za-z_]*$'
-postgre_pass_rgx='^[A-Za-z0-9_-]+={0,2}$'
+postgre_pass_rgx='^[A-Za-z0-9_-]*$'
 postgre_super_user_pass=''
 postgre_super_user_pass_prom="Enter PostgreSQL Admin User Password : "
 bash::prom_user_sec postgre_super_user_pass postgre_super_user_pass_prom postgre_pass_rgx
@@ -250,7 +250,10 @@ printf '*:*:%s:%s:%s\n' $postgre_main_db_name $postgre_super_user_name $postgre_
 export PGPASSFILE=$postgre_pass_file_tmp_path
 ```
 
+```bash
+bash create-postgres-database.sh
 
+```
 
 
 
@@ -298,73 +301,202 @@ systemctl is-active --quiet $proc_hide_svc_name || systemctl start $proc_hide_sv
 
 sha256 base64 url encode for pass
 
-base64 url padded
 
 
 
 list postgre databases
+list postgre users
 
 
 
 
 create-
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ```bash
+#!/usr/bin/bash
+set -Eeuf -o pipefail
+shopt -s inherit_errexit
+script_error_trap() {
+    local script_exit_code=$1 script_line_number=$2 script_bash_command=$3
+    printf 'Error : Line %s : %s [ %s ]\n' $script_line_number "$script_bash_command" $script_exit_code >&2
+}
+trap 'script_error_trap $? $LINENO "$BASH_COMMAND"' ERR
+shopt -s patsub_replacement
+command -v base64 >/dev/null
+bash::asc_to_hex() {
+	(( $# == 2 ))
+	local -n str_asc_ref=$1
+	local -n str_hex_ref=$2
+	[[ -n $str_asc_ref ]]
+	local str_asc_len=${#str_asc_ref}
+	local str_asc_indx
+	for(( str_asc_indx = 0 ; str_asc_indx < str_asc_len ; str_asc_indx++ ))
+	do
+		printf -v str_hex_ref '%s%02x' "$str_hex_ref" "'${str_asc_ref:str_asc_indx:1}"
+	done
+}
+bash::is_str_hex() {
+	(( $# == 1 ))
+	local -n str_hex_ref=$1
+	[[ -n $str_hex_ref ]]
+	local str_hex_len=${#str_hex_ref}
+	(( str_hex_len % 2 == 0 ))
+	local str_hex_rgx='^[0-9a-fA-F]*$'
+    [[ $str_hex_ref =~ $str_hex_rgx ]]
+}
+bash::hex_to_bin() {
+	(( $# == 1 ))
+	local -n str_hex_ref=$1
+	bash::is_str_hex str_hex_ref
+	printf '%b' "${str_hex_ref//??/\\x&}"
+}
+bash::b64_std_to_bin() {
+	(($# == 1))
+	local -n str_b64_std_ref=$1
+	bash::is_str_b64_std $str_b64_std_ref
+	printf '%s' $str_b64_std_ref | base64 --decode
+}
+bash::hex_to_b64_std() {
+	(( $# == 2 ))
+	local -n str_hex_ref=$1
+	local -n str_b64_std_ref=$2
+	local str_bin_rep
+	bash::is_str_hex str_hex_ref
+	printf -v str_bin_rep '%b' "${str_hex_ref//??/\\x&}"
+	str_b64_std_ref=$(printf '%s' "$str_bin_rep" | base64 --wrap=0)
+}
+bash::is_str_b64_std() {
+	(( $# == 1 ))
+	local -n str_b64_std_ref=$1
+	[[ -n $str_b64_std_ref ]]
+	local str_b64_std_len=${#str_b64_std_ref}
+	(( str_b64_std_len % 4 == 0 ))
+	local str_b64_std_rgx='^[A-Za-z0-9+/]+={0,2}$'
+	[[ $str_b64_std_ref =~ $str_b64_std_rgx ]]
+}
+bash::is_str_b64_url() {
+	(( $# == 1 ))
+	local -n str_b64_url_ref=$1
+	[[ -n $str_b64_url_ref ]]
+	local str_b64_url_len=${#str_b64_url_ref}
+	(( str_b64_url_len % 4 != 1 ))
+	local str_b64_url_rgx='^[A-Za-z0-9_-]*$'
+	[[ $str_b64_url_ref =~ $str_b64_url_rgx ]]
+}
+bash::b64_std_to_url() {
+	(( $# == 2 ))
+	local -n str_b64_std_ref=$1
+	local -n str_b64_url_ref=$2
+	local str_b64_url_rep
+	bash::is_str_b64_std str_b64_std_ref
+	str_b64_url_rep=${str_b64_std_ref//+/-}
+	str_b64_url_rep=${str_b64_url_rep//\//_}
+	str_b64_url_ref=${str_b64_url_rep//=/}
+}
+crypto::calc_hmac_sec_hex_code_b64_std() {
+	(( $# == 3 ))
+	local -n hmac_sec_hex_ref=$1
+	local -n hmac_code_b64_std_ref=$2
+	local -n hmac_data_ref=$3
+	local hmac_code_hex
+	[[ -n $hmac_sec_hex_ref ]]
+	[[ -n $hmac_data_ref ]]
+	hmac_code_hex=$(printf '%s' "$hmac_data_ref" | openssl mac -digest SHA256 -macopt hexkey:$hmac_sec_hex_ref HMAC)
+	bash::hex_to_b64_std hmac_code_hex hmac_code_ref
+}
+postgre::calc_user_pass_scrm_salt_key_hex() {
+	(( $# == 2 ))
+	local -n postgre_pass_ref=$1
+	local -n postgre_pass_scrm_salt_hex_ref=$2
+	local -n postgre_pass_scrm_key_hex_ref=$3
+	[[ -n $postgre_pass_ref ]]
+	local postgre_pass_hex
+	bash::asc_to_hex postgre_pass_ref postgre_pass_hex
+	postgre_pass_scrm_salt_hex_ref=$(openssl rand -hex 16)
 
 
 
 
 
 
-postgres_scram_salt_hex=$(openssl rand -hex 16)
-
-
-postgre_scram_pass_hex=$(openssl kdf -keylen 32 -kdfopt digest:sha256 -kdfopt pass:$postgre_super_user_pass -kdfopt hexsalt:$postgres_scram_salt -kdfopt iter:4096 PBKDF2)
-
-hexpass
-
-def : hex stdout
+	local postgre_scrm_pass_hex
+	postgre_scrm_pass_hex=$(openssl kdf -keylen 32 -kdfopt digest:SHA256 -kdfopt hexpass:$postgre_user_pass_hex -kdfopt hexsalt:$postgre_scrm_salt_hex -kdfopt iter:4096 PBKDF2)
+	postgre_scrm_pass_hex=${postgre_scrm_pass_hex//[:[:space:]]/}
+	postgre_scrm_pass_hex=${postgre_scrm_pass_hex,,}
 
 
 
 
-SALTED_PW_B64=$( | openssl base64 -A)
-
-
-SaltedPassword = PBKDF2‑HMAC‑SHA256( password , salt , iterations , keylen=32 )
-ClientKey = HMAC( SaltedPassword , "Client Key" )
-StoredKey = sha256( ClientKey )
-ServerKey : Base64‑encoded HMAC( SaltedPassword , "Server Key" )
-
-
-
-clit_key
-stor_key
-serv_key
-
-"SCRAM-SHA-256\$4096:${postgre_scram_salt_b64}\$<StoredKey>:<ServerKey>"
+}
 
 
 
 
 
+postgre::gen_user_scrm_id() {
+	(( $# == 2 ))
+	local -n postgre_user_pass_ref=$1
+	local -n postgre_user_scrm_id_ref=$2
+	[[ -n $postgre_user_pass_ref ]]
+	bash::is_str_b64_url postgre_user_pass_ref
+
+
+	postgre::calc_user_pass_scrm_key postgre_user_pass_ref postgre_user_pass_scrm_salt_hex postgre_user_pass_scrm_key_hex
+
+	local postgre_scrm_salt_b64_std
+	bash::hex_to_b64_std postgre_scrm_salt_hex postgre_scrm_salt_b64_std
+	
+	local postgre_scrm_clit_key_b64_std
+	crypto::calc_hmac_sec_hex_code_b64_std postgre_scrm_pass_hex postgre_scrm_clit_key_b64_std 'Client Key'
+	local postgre_scrm_stor_key_hex
+	postgre_scrm_stor_key_hex=$(bash::b64_std_to_bin postgre_scrm_clit_key_b64_std | openssl dgst -sha256 -hex)
+	postgre_scrm_stor_key_hex=${postgre_scrm_stor_key_hex##* }
+	postgre_scrm_stor_key_hex=${postgre_scrm_stor_key_hex,,}
+	local postgre_scrm_stor_key_b64_std
+	bash::hex_to_b64_std postgre_scrm_stor_key_hex postgre_scrm_stor_key_b64_std
+	crypto::calc_hmac_sec_hex_code_b64_std postgre_scrm_pass_hex postgre_scrm_serv_key_b64_std 'Server Key'
+	postgre_user_scrm_id_ref="SCRAM-SHA-256\$4096:${postgre_scrm_salt_b64_std}\$${postgre_scrm_stor_key_b64_std}:${postgre_scrm_serv_key_b64_std}"
+}
 
 
 
 
 
-postgres_scram_salt_b64=$(printf '%s' $postgres_scram_salt | openssl base64 -A)
 
 
 
 
+	local postgre_scrm_clit_key_hex
+	postgre_scrm_clit_key_hex=$(printf '%s' 'Client Key' | openssl mac -digest SHA256 -macopt hexkey:$postgre_scrm_pass_hex HMAC)
 
+	postgre_scrm_stor_key_hex=$(bash::hex_to_bin postgre_scrm_clit_key_hex | openssl dgst -sha256 -hex)
 
+	local postgre_scrm_serv_key_hex
+	postgre_scrm_serv_key_hex=$(printf '%s' 'Server Key' | openssl mac -digest SHA256 -macopt hexkey:$postgre_scrm_pass_hex HMAC)
+	local postgre_scrm_serv_key_b64_std
+	bash::hex_to_b64_std postgre_scrm_serv_key_hex postgre_scrm_serv_key_b64_std
 
 ```
 
 
 
+bash::asc_to_hex hmac_sec_ref hmac_sec_hex
 
 
 
@@ -377,8 +509,7 @@ postgres_scram_salt_b64=$(printf '%s' $postgres_scram_salt | openssl base64 -A)
 
 
 
-
-
+ALTER ROLE myuser PASSWORD 'SCRAM-SHA-256$4096:...$...:...';
 
 
 
