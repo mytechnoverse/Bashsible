@@ -178,18 +178,6 @@ apt install $(bash list-postgre-packages.sh)
 apt install openssl
 ```
 
-
-
-
-
-
-
-
-
-
-
-
-
 Create `/usr/local/lib/bash.bash` :
 
 ```bash
@@ -216,6 +204,25 @@ bash::prmt_sec() {
 		$vald_func_name sec_var_ref && break
 	done
 }
+bash::prmt_sec_twic() {
+	(( $# == 4 ))
+	local -n sec_var_ref=$1
+	local -n sec_frst_prmt_ref=$2
+	local -n sec_scnd_prmt_ref=$3
+	local vald_func_name=$4
+	local sec_frst_atmt_var
+	local sec_scnd_atmt_var
+	while true
+	do
+		IFS= read -r -s -p "$sec_frst_prmt_ref" sec_frst_atmt_var </dev/tty
+		printf '\n' >&2
+		IFS= read -r -s -p "$sec_scnd_prmt_ref" sec_scnd_atmt_var </dev/tty
+		printf '\n' >&2
+		[[ $sec_frst_atmt_var == $sec_scnd_atmt_var ]] || continue
+		$vald_func_name sec_frst_atmt_var && break
+	done
+	sec_var_ref="$sec_frst_atmt_var"
+}
 ```
 
 Create `/usr/local/lib/crpt.bash` :
@@ -237,6 +244,13 @@ crpt::is_proc_hide() {
 	done
 	(( is_proc_hide ))
 }
+crpt::is_str_pos_num() {
+	(( $# == 1 ))
+	local -n $str_pos_num_ref=$1
+	[[ -n $str_pos_num_ref ]]
+	local pos_num_rgx='^[1-9][0-9]*$'
+	[[ $str_pos_num_ref =~ $pos_num_rgx ]]
+}
 crpt::is_str_asc() {
 	(( $# == 1 ))
 	local -n str_asc_ref=$1
@@ -247,9 +261,9 @@ crpt::is_str_asc() {
 }
 crpt::prmt_sudo_user_pass() {
 	local sudo_user_pass_var=$1
-	local sudo_user_prmt='Enter Sudo User Password : '
-	declare -F bash::prmt_sec >/dev/null
-	bash::prmt_sec sudo_user_pass_var sudo_user_prmt crpt::is_str_asc
+	local sudo_user_pass_prmt='Enter Sudo User Password : '
+	declare -F bash::prmt_sec_twic >/dev/null
+	bash::prmt_sec_twic sudo_user_pass_var sudo_user_pass_prmt crpt::is_str_asc
 }
 crpt::is_str_hex() {
 	(( $# == 1 ))
@@ -334,6 +348,7 @@ crpt::calc_hmac_sec_hex_code_b64_std() {
 	local hmac_code_hex
 	[[ -n $hmac_sec_hex_ref ]]
 	[[ -n $hmac_data_ref ]]
+	crpt::is_proc_hide
 	hmac_code_hex=$(printf '%s' "$hmac_data_ref" | openssl mac -digest SHA256 -macopt hexkey:$hmac_sec_hex_ref HMAC)
 	crpt::conv_hex_to_b64_std hmac_code_hex $hmac_code_b64_std_var
 }
@@ -365,24 +380,93 @@ crpt::calc_hash_sha_256_data_dgst_b64_std() {
 	dgst_sha_256_hex_var=$(crpt::echo_b64_std_to_bin $hash_sha_256_data_var | crpt::read_bin_echo_dgst_sha_256_hex)
 	crpt::conv_hex_to_b64_std dgst_sha_256_hex_var $hash_sha_256_dgst_var
 }
+crpt::calc_rand_hex() {
+	(( $# == 2 ))
+	local -n rand_byte_len_ref=$1
+	local -n rand_hex_ref=$2
+	[[ -n $rand_byte_len_ref ]]
+	rand_hex_ref=$(openssl rand -hex $rand_byte_len_ref)
+}
+crpt::calc_salt_key_hex() {
+	(( $# == 6 ))
+	local -n salt_key_hash_alg_ref=$1
+	local salt_key_iter_var=$2
+	local -n salt_key_iter_ref=$2
+	local salt_key_byte_len_var=$3
+	local -n salt_key_byte_len_ref=$3
+	local salt_hex_var=$4
+	local -n salt_hex_ref=$4
+	local key_hex_var=$5 
+	local -n key_hex_ref=$5
+	local -n salt_key_hex_ref=$6
+	crpt::is_proc_hide
+	crpt::is_str_pos_num $salt_key_iter_var
+	crpt::is_str_pos_num $salt_key_byte_len_var
+	crpt::is_str_hex $salt_hex_var
+	crpt::is_str_hex $key_hex_var
+	local kdf_opts_list=(
+		"-keylen"
+		"${salt_key_byte_len_ref}"
+		"-kdfopt"
+		"digest:${salt_key_hash_alg_ref}"
+		"-kdfopt"
+		"hexpass:${key_hex_ref}"
+		"-kdfopt"
+		"hexsalt:${salt_hex_ref}"
+		"-kdfopt"
+		"iter:${salt_key_iter_ref}"
+		"PBKDF2"
+	)
+	local salt_key_hex_val
+	salt_key_hex_val=$(openssl kdf "${kdf_opts_list[@]}")
+	salt_key_hex_val=${salt_key_hex_val//[:[:space:]]/}
+	salt_key_hex_ref=${salt_key_hex_val,,}
+}
+crpt::calc_user_pass_scrm_verf() {
+	(( $# == 6 ))
+	local user_pass_scrm_hash_alg_name_var=$1
+	local -n user_pass_scrm_hash_alg_name_ref=$1
+	local user_pass_scrm_iter_var=$2
+	local -n user_pass_scrm_iter_ref=$2
+	local user_pass_scrm_key_byte_len_var=$3
+	local user_pass_var=$4
+	local user_pass_scrm_salt_byte_len_var=$5
+	local -n user_pass_scrm_verf_ref=$6
+	crpt::is_str_b64_url $user_pass_var
+	local user_pass_hex_var
+	crpt::conv_asc_to_hex $user_pass_var user_pass_hex_var
+	local user_pass_scrm_salt_hex_var
+	crpt::calc_rand_hex user_pass_scrm_salt_byte_len_var user_pass_scrm_salt_hex_var
+	local user_pass_scrm_salt_key_hex_var
+	crpt::calc_salt_key_hex $user_pass_scrm_hash_alg_name_var $user_pass_scrm_iter_var $user_pass_scrm_key_byte_len_var user_pass_scrm_salt_hex_var user_pass_hex_var user_pass_scrm_salt_key_hex_var
+	local user_pass_scrm_salt_b64_std_var
+	crpt::conv_hex_to_b64_std user_pass_scrm_salt_hex_var user_pass_scrm_salt_b64_std_var
+	local user_pass_scrm_clit_key_hmac_data='Client Key'
+	local user_pass_scrm_clit_key_b64_std_var
+	crpt::calc_hmac_sec_hex_code_b64_std user_pass_scrm_key_hex_var user_pass_scrm_clit_key_b64_std_var user_pass_scrm_clit_key_hmac_data
+	local user_pass_scrm_stor_key_b64_std_var
+	crpt::calc_hash_sha_256_data_dgst_b64_std user_pass_scrm_clit_key_b64_std_var user_pass_scrm_stor_key_b64_std_var
+	local user_pass_scrm_serv_key_hmac_data='Server Key'
+	local user_pass_scrm_serv_key_b64_std_var
+	crpt::calc_hmac_sec_hex_code_b64_std user_pass_scrm_key_hex_var user_pass_scrm_serv_key_b64_std_var user_pass_scrm_serv_key_hmac_data
+	local user_pass_scrm_hash_alg_dgst_size="${user_pass_scrm_hash_alg_name_ref//[!0-9]/}"
+	user_pass_scrm_verf_ref="SCRAM-SHA-${user_pass_scrm_hash_alg_dgst_size}\$${user_pass_scrm_iter_ref}:${user_pass_scrm_salt_b64_std_var}\$${user_pass_scrm_stor_key_b64_std_var}:${user_pass_scrm_serv_key_b64_std_var}"
+}
 ```
 
 create `/usr/local/lib/psql.bash` :
 
 ```bash
-psql_supr_user_name='postgres'
-psql_main_db_name='postgres'
-psql_port='5432'
 psql::is_name_vald() {
 	local -n psql_name_ref=$1
 	local psql_name_rgx='^[A-Za-z0-9-]*$'
 	[[ -n $psql_name_ref ]] && [[ $sql_name_ref =~ $psql_name_rgx ]]
 }
 psql::prmt_user_name() {
-	local psql_user_pass_var=$1
-	local psql_user_prmt='Enter PostgreSQL User Password : '
+	local psql_user_name_var=$1
+	local psql_user_name_prmt='Enter PostgreSQL User Name : '
 	declare -F bash::prmt_data >/dev/null
-	bash::prmt_data psql_user_pass_var psql_user_prmt psql::is_name_vald
+	bash::prmt_data psql_user_name_var psql_user_name_prmt psql::is_name_vald
 }
 psql::calc_user_name_iden_name() {
 	(( $# == 2 ))
@@ -400,107 +484,100 @@ psql::calc_user_name_pass() {
 	declare -F crpt::calc_iden_name_pass >/dev/null
 	local psql_user_iden_name
 	psql::calc_user_name_iden_name $psql_user_name_var psql_user_iden_name
-	crypto::calc_iden_name_pass psql_user_iden_name $sudo_user_pass_var $psql_user_pass_var	
-}
-psql::cret_user_pass_file() {
-	(( $# == 4 ))
-	local -n psql_db_name_ref=$1
-	local -n psql_user_name_ref=$2
-	local -n psql_user_pass_ref=$3
-	local -n psql_qury_tmp_pref=$4
-	local psql_user_pass_file_mode='600'
-	local psql_user_pass_file_path="${psql_qury_tmp_pref}/.pgpass"
-	touch $psql_user_pass_file_path
-	chmod $psql_user_pass_file_mode $psql_user_pass_file_path
-	printf '*:*:%s:%s:%s\n' $psql_db_name_ref $psql_user_name_ref $psql_user_pass_ref >> $psql_user_pass_file_path
-}
-psql::calc_user_pass_scrm_salt_b64_std_key_hex() {
-	(( $# == 3 ))
-	local psql_user_pass_var=$1
-	local psql_user_pass_scrm_salt_b64_std_var=$2
-	local -n psql_user_pass_scrm_key_hex_ref=$3
-	local psql_user_pass_hex_var
-	declare -F crpt::conv_asc_to_hex >/dev/null
-	declare -F crpt::conv_hex_to_b64_std >/dev/null
-	crpt::conv_asc_to_hex $psql_user_pass_var psql_user_pass_hex_var
-	local psql_user_pass_scrm_salt_hex_var
-	psql_user_pass_scrm_salt_hex_var=$(openssl rand -hex 16)
-	crpt::conv_hex_to_b64_std psql_user_pass_scrm_salt_hex_var psql_user_pass_scrm_salt_b64_std_var
-	local psql_user_pass_scrm_key_hex_val
-	psql_user_pass_scrm_key_hex_val=$(openssl kdf -keylen 32 -kdfopt digest:SHA256 -kdfopt hexpass:$psql_user_pass_hex_var -kdfopt hexsalt:$psql_user_pass_scrm_salt_hex_var -kdfopt iter:4096 PBKDF2)
-	psql_user_pass_scrm_key_hex_val=${psql_user_pass_scrm_key_hex_val//[:[:space:]]/}
-	psql_user_pass_scrm_key_hex_ref=${psql_user_pass_scrm_key_hex_val,,}	
+	crpt::calc_iden_name_pass psql_user_iden_name $sudo_user_pass_var $psql_user_pass_var	
 }
 psql::calc_user_pass_scrm_verf() {
 	(( $# == 2 ))
-	local psql_user_pass_b64_url_var=$1
+	local psql_user_pass_var=$1
+	local psql_user_pass_scrm_verf_var=$2
+	declare -F crpt::calc_user_pass_scrm_verf >/dev/null
+	psql_user_pass_scrm_hash_alg='SHA256'
+	psql_user_pass_scrm_iter='4096'
+	psql_user_pass_scrm_key_len='32'
+	psql_user_pass_scrm_salt_len='16'
+	crpt::calc_user_pass_scrm_verf psql_user_pass_scrm_hash_alg psql_user_pass_scrm_iter psql_user_pass_scrm_key_len $psql_user_pass_var psql_user_pass_scrm_salt_len $psql_user_pass_scrm_verf_var
+}
+psql::calc_qury_file_cret_user_scrm() {
+	(( $# == 3 ))
+	local -n psql_user_name_ref=$1
 	local -n psql_user_pass_scrm_verf_ref=$2
+	local -n psql_cert_user_query_file_ref=$3
+	read -r -d $'\x1c' psql_cert_user_query_file_ref <<-EOF
+		BEGIN ;
+		CREATE USER "$psql_user_name_ref" WITH PASSWORD '${psql_user_pass_scrm_verf_ref}' ;
+		COMMIT ;
+	$(printf '\x1c')
+	EOF
+}
+psql::cret_trns_user_pass_file() {
+	(( $# == 5 ))
+	local -n psql_trns_tmp_pref_ref=$1
+	local psql_trns_user_pass_var=$2
+	local -n psql_trns_user_pass_ref=$2
+	local -n psql_trns_user_pass_file_path_ref=$3
+	local -n psql_trns_user_name_ref=$4
+	local -n psql_trns_user_db_name_ref=$5
+	[[ -d $psql_trns_tmp_pref_ref ]]
 	declare -F crpt::is_str_b64_url >/dev/null
-	declare -F psql::calc_user_pass_scrm_salt_b64_std_key_hex >/dev/null
-	declare -F crpt::calc_hmac_sec_hex_code_b64_std >/dev/null
-	declare -F crpt::calc_hash_sha_256_data_dgst_b64_std >/dev/null
-	crpt::is_str_b64_url $psql_user_pass_b64_url_var
-	local psql_user_pass_scrm_salt_b64_std_var
-	local psql_user_pass_scrm_key_hex_var
-	psql::calc_user_pass_scrm_salt_b64_std_key_hex $psql_user_pass_b64_url_var psql_user_pass_scrm_salt_b64_std_var psql_user_pass_scrm_key_hex_var
-	local psql_user_pass_scrm_clit_key_hmac_data='Client Key'
-	local psql_user_pass_scrm_clit_key_b64_std_var
-	crpt::calc_hmac_sec_hex_code_b64_std psql_user_pass_scrm_key_hex_var psql_user_pass_scrm_clit_key_b64_std_var psql_user_pass_scrm_clit_key_hmac_data
-	local psql_user_pass_scrm_stor_key_b64_std_var
-	crpt::calc_hash_sha_256_data_dgst_b64_std psql_user_pass_scrm_clit_key_b64_std_var psql_user_pass_scrm_stor_key_b64_std_var
-	local psql_user_pass_scrm_serv_key_hmac_data='Server Key'
-	local psql_user_pass_scrm_serv_key_b64_std_var
-	crpt::calc_hmac_sec_hex_code_b64_std psql_user_pass_scrm_key_hex_var psql_user_pass_scrm_serv_key_b64_std_var psql_user_pass_scrm_serv_key_hmac_data
-	psql_user_pass_scrm_verf_ref="SCRAM-SHA-256\$4096:${psql_user_pass_scrm_salt_b64_std_var}\$${psql_user_pass_scrm_stor_key_b64_std_var}:${psql_user_pass_scrm_serv_key_b64_std_var}"
+	crpt::is_str_b64_url $psql_trns_user_pass_var
+	local psql_user_pass_file_mode_var='600'
+	local psql_trns_user_pass_file_path_var
+	local psql_trns_user_pass_file_path_var="${psql_trns_tmp_pref_ref}/.pgpass"
+	touch $psql_trns_user_pass_file_path_var
+	chmod $psql_user_pass_file_mode_var $psql_trns_user_pass_file_path_var
+	printf '*:*:%s:%s:%s\n' $psql_trns_user_db_name_ref $psql_trns_user_name_ref $psql_trns_user_pass_ref > $psql_trns_user_pass_file_path_var
+	psql_trns_user_pass_file_path_ref=$psql_trns_user_pass_file_path_var
 }
-psql::run_qury() {
-	(( $# == 6 ))
-	local -n psql_serv_ip_ref=$1
-	local -n psql_serv_port_ref=$2
-	local -n psql_user_name_ref=$3
-	local -n psql_db_name_ref=$4
-	local -n psql_qury_tmp_pref_ref=$5
-	local -n psql_qury_ref
-	local -n psql_qury_resp_ref=$6
-	local psql_user_pass_file_path="${psql_qury_tmp_pref_ref}/.pgpass"
-	local psql_qury_file_path="${psql_qury_tmp_pref_ref}/query.sql"
-	export PGPASSFILE=$psql_user_pass_file_path
+psql::cret_trns_admn_pass_file() {
+	(( $# == 3 ))
+	local psql_trns_tmp_pref_var=$1
+	local psql_trns_user_pass_var=$2
+	local psql_trns_user_pass_file_path_var=$3
+	local psql_trns_user_name_var='postgres'
+	local psql_trns_user_db_name_var='postgres'
+	psql::cret_trns_user_pass_file $psql_trns_tmp_pref_var $psql_trns_user_pass_var $psql_trns_user_pass_file_path_var $psql_trns_user_name_var $psql_trns_user_db_name_var
+}
+psql::cert_trns_qury_file() {
+	(( $# == 3 ))
+	local -n psql_trns_tmp_pref_ref=$1
+	local -n psql_trns_qury_file_ref=$2
+	local -n psql_trns_qury_file_path_ref=$3
+	[[ -d $psql_trns_tmp_pref_ref ]]
+	local psql_trns_qury_file_mode_var='600'
+	local psql_trns_qury_file_path_var
+	local psql_trns_qury_file_path_var="${psql_trns_tmp_pref_ref}/query.sql"
+	touch $psql_trns_qury_file_path_var
+	chmod $psql_trns_qury_file_mode_var $psql_trns_qury_file_path_var
+	printf '%s' "$psql_trns_qury_file_ref" > $psql_trns_qury_file_path_var
+	psql_trns_qury_file_path_ref=$psql_trns_qury_file_path_var
+}
+psql::run_trns() {
+	(( $# == 7 ))
+	local -n psql_trns_serv_ip_ref=$1
+	local -n psql_trns_serv_port_ref=$2
+	local -n psql_trns_db_name_ref=$3
+	local -n psql_trns_user_name_ref=$4
+	local -n psql_trns_user_pass_file_path_ref=$5
+	local -n psql_trns_qury_file_path_ref=$6
+	local -n psql_trns_qury_resp_ref=$7
+	[[ -f $psql_trns_user_pass_file_path_ref ]]
+	[[ -f $psql_trns_qury_file_path_ref ]]
+	export PGPASSFILE=$psql_trns_user_pass_file_path_ref
 	export PGCONNECT_TIMEOUT='5'
-	psql_qury_resp_ref=$(psql --quiet --no-password --no-psqlrc --no-align --tuples-only -v ON_ERROR_STOP=1 --host=$psql_serv_ip_ref --port=$postgre_serv_port_ref --username=$psql_user_name_ref --dbname=$psql_db_name_ref --file=$psql_qury_file_path)
+	psql_trns_qury_resp_ref=$(psql --quiet --no-password --no-psqlrc --no-align --tuples-only -v ON_ERROR_STOP=1 --host=$psql_trns_serv_ip_ref --port=$psql_trns_serv_port_ref --dbname=$psql_trns_db_name_ref --username=$psql_trns_user_name_ref --file=$psql_trns_qury_file_path_ref)
 }
-psql::run_admn_qury_locl() {
-	(( $# == 2 ))
-	local psql_qury_tmp_pref_var=$1
-	local psql_qury_resp_var=$2
+psql::run_admn_trns() {
+	(( $# == 3 ))
+	local psql_trns_user_pass_file_path_var=$1
+	local psql_trns_qury_file_path_var=$2
+	local psql_trns_qury_resp_var=$3
 	local psql_serv_ip='127.0.0.1'
 	local psql_serv_port='5432'
-	local psql_user_name='postgres'
 	local psql_db_name='postgres'
-	psql::run_qury psql_serv_ip psql_serv_port psql_user_name psql_db_name $psql_qury_tmp_pref_var $psql_qury_resp_var
+	local psql_user_name='postgres'
+	psql::run_trns psql_serv_ip psql_serv_port psql_db_name psql_user_name $psql_trns_user_pass_file_path_var $psql_trns_qury_file_path_var $psql_trns_qury_resp_var
 }
 ```
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-Create `get-postgres-version` :
-
--c 'SHOW server_version_num'
-
-create a function source file
 
 Create `create-postgres-user.sh` :
 
@@ -522,245 +599,29 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 command -v openssl >/dev/null
 command -v psql >/dev/null
-psql_supr_user_name='postgres'
-psql_main_db_name='postgres'
-psql_port='5432'
-postgre_qury_tmp_pref=$(mktemp --directory)
-crpt::is_proc_hide
+declare psql_trns_tmp_pref
+psql_trns_tmp_pref=$(mktemp --directory)
 declare sudo_user_pass
 crpt::prmt_sudo_user_pass sudo_user_pass
 declare psql_supr_user_pass
 psql::calc_user_name_pass sudo_user_pass psql_supr_user_name psql_supr_user_pass
+declare psql_admn_pass_file_path
+psql::cret_trns_admn_pass_file psql_trns_tmp_pref psql_supr_user_pass psql_admn_pass_file_path
 declare psql_user_name
 psql::prmt_user_name psql_user_name
 declare psql_user_pass
 psql::calc_user_name_pass sudo_user_pass psql_user_name psql_user_pass
-postgre::calc_user_pass_scrm_verf psql_user_pass psql_user_pass_scrm_verf
-read -r -d $'\x1c' psql_cret_user_qury_file <<-EOF
-	BEGIN ;
-	CREATE USER "$psql_user_name" WITH PASSWORD '${psql_user_pass_scrm_verf}' ;
-	COMMIT ;
-$(printf '\x1c')
-EOF
-declare 
-psql::run_admn_qury_locl 
-```
-
-Create `create-postgre-database.sh` :
-
-```bash
-#!/usr/bin/bash
-set -Eeuf -o pipefail
-shopt -s inherit_errexit
-script_error_trap() {
-    local script_exit_code=$1 script_line_number=$2 script_bash_command=$3
-    printf 'Error : Line %s : %s [ %s ]\n' $script_line_number "$script_bash_command" $script_exit_code >&2
-}
-trap 'script_error_trap $? $LINENO "$BASH_COMMAND"' ERR
-script_exit_trap() {
-	declare -p postgre_trns_tmp_pref &>/dev/null || return
-	[[ ! -d $postgre_trns_tmp_pref ]] || rm --recursive --force $postgre_trns_tmp_pref
-}
-trap script_exit_trap EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-postgre::is_name_vald() {
-	local -n postgre_name_ref=$1
-	local postgre_name_rgx='^[A-Za-z0-9-]*$'
-	[[ -n $postgre_name_ref ]] && [[ $postgre_name_ref =~ $postgre_name_rgx ]]
-}
-bash::prmt_data() {
-	(( $# == 3 ))
-	local -n data_var_ref=$1
-	local -n data_prmt_ref=$2
-	local vald_func_name=$3
-	while true
-	do
-		IFS= read -r -p "$data_prmt_ref" data_var_ref </dev/tty
-		$vald_func_name data_var_ref && break
-	done
-}
-bash::prmt_sec() {
-	(( $# == 3 ))
-	local -n sec_var_ref=$1
-	local -n sec_prmt_ref=$2
-	local vald_func_name=$3
-	while true
-	do
-		IFS= read -r -s -p "$sec_prmt_ref" sec_var_ref </dev/tty
-		printf '\n' >&2
-		$vald_func_name sec_var_ref && break
-	done
-}
-crypto::is_str_asc() {
-	(( $# == 1 ))
-	local -n str_asc_ref=$1
-	[[ -n $str_asc_ref ]]
-	local LC_ALL=C
-	local str_asc_rgx='^[!-~]+$'
-	[[ $str_asc_ref =~ $str_asc_rgx ]]
-}
-crypto::conv_asc_to_hex() {
-	(( $# == 2 ))
-	local -n str_asc_ref=$1
-	local -n str_hex_ref=$2
-	crypto::is_str_asc $1
-	local str_hex_rep=''
-	local str_asc_len=${#str_asc_ref}
-	local str_asc_indx
-	for(( str_asc_indx = 0 ; str_asc_indx < str_asc_len ; str_asc_indx++ ))
-	do
-		printf -v str_hex_rep '%s%02x' "$str_hex_rep" "'${str_asc_ref:str_asc_indx:1}"
-	done
-	str_hex_ref=$str_hex_rep
-}
-crypto::is_str_hex() {
-	(( $# == 1 ))
-	local -n str_hex_ref=$1
-	[[ -n $str_hex_ref ]]
-	local str_hex_len=${#str_hex_ref}
-	(( str_hex_len % 2 == 0 ))
-	local str_hex_rgx='^[0-9a-fA-F]*$'
-    [[ $str_hex_ref =~ $str_hex_rgx ]]
-}
-crypto::conv_hex_to_b64_std() {
-	(( $# == 2 ))
-	local -n str_hex_ref=$1
-	local -n str_b64_std_ref=$2
-	crypto::is_str_hex $1
-	str_b64_std_ref=$(printf '%b' "${str_hex_ref//??/\\x&}" | base64 --wrap=0)
-}
-crypto::is_str_b64_std() {
-	(( $# == 1 ))
-	local -n str_b64_std_ref=$1
-	[[ -n $str_b64_std_ref ]]
-	local str_b64_std_len=${#str_b64_std_ref}
-	(( str_b64_std_len % 4 == 0 ))
-	local str_b64_std_rgx='^[A-Za-z0-9+/]+={0,2}$'
-	[[ $str_b64_std_ref =~ $str_b64_std_rgx ]]
-}
-crypto::conv_b64_std_to_url() {
-	(( $# == 2 ))
-	local -n str_b64_std_ref=$1
-	local -n str_b64_url_ref=$2
-	local str_b64_url_rep
-	crypto::is_str_b64_std $1
-	str_b64_url_rep=${str_b64_std_ref//+/-}
-	str_b64_url_rep=${str_b64_url_rep//\//_}
-	str_b64_url_ref=${str_b64_url_rep//=/}
-}
-crypto::calc_hmac_sec_hex_code_b64_std() {
-	(( $# == 3 ))
-	local -n hmac_sec_hex_ref=$1
-	local -n hmac_data_ref=$3
-	local hmac_code_hex
-	[[ -n $hmac_sec_hex_ref ]]
-	[[ -n $hmac_data_ref ]]
-	hmac_code_hex=$(printf '%s' "$hmac_data_ref" | openssl mac -digest SHA256 -macopt hexkey:$hmac_sec_hex_ref HMAC)
-	crypto::conv_hex_to_b64_std hmac_code_hex $2
-}
-crypto::calc_iden_name_pass() {
-	(( $# == 3 ))
-	local mast_sec_hex
-	local iden_pass_b64_std_rep
-	crypto::conv_asc_to_hex $2 mast_sec_hex
-	crypto::calc_hmac_sec_hex_code_b64_std mast_sec_hex iden_pass_b64_std_rep $1
-	crypto::conv_b64_std_to_url iden_pass_b64_std_rep $3
-}
-postgre_supr_user_name='postgres'
-postgre_main_db_name='postgres'
-postgre_def_port='5432'
-postgre_supr_user_pass_file_mode='600'
-root_user_prmt='Enter Root User Password : '
-bash::prmt_sec root_user_pass root_user_prmt crypto::is_str_asc
-postgre_supr_user_iden_name="postgre_user_${postgre_supr_user_name}"
-crypto::calc_iden_name_pass postgre_supr_user_iden_name root_user_pass postgre_supr_user_pass
-postgre_db_prmt='Enter PostgreSQL New Database Name : '
-bash::prmt_data postgre_db_name postgre_db_prmt postgre::is_name_vald
-```
-
-
-postgre_db_prmt='Enter PostgreSQL Database Name : '
-bash::prmt_data postgre_db_name postgre_db_prmt postgre::is_name_vald
-
-
-
-CREATE DATABASE "$psql_db_name" OWNER "$psql_user_name" ;
-
-
-
-
-```bash
-bash create-postgres-database.sh
-
+psql::calc_user_pass_scrm_verf psql_user_pass psql_user_pass_scrm_verf
+declare psql_cert_user_query_file
+psql::calc_qury_file_cert_user_scrm psql_user_name psql_user_pass_scrm_verf psql_cert_user_query_file
+declare psql_cert_user_query_file_path
+psql::cert_trns_qury_file psql_trns_tmp_pref psql_cert_user_query_file psql_cert_user_query_file_path
+declare psql_admn_trns_resp
+psql::run_admn_trns psql_admn_pass_file_path psql_cert_user_query_file_path psql_admn_trns_resp
 ```
 
 
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-postgresql.conf :
-
-password_encryption = 'scram-sha-256'
-
-
-
-
-
-
-
-
-sysd::ensu_svc_conf_appl() {}
-
-systemctl is-active --quiet $proc_hide_svc_name || systemctl start $proc_hide_svc_name
-
-list postgre databases
-list postgre users
-
-
-sql commands are seperated with ( ; )
-psql meta commands are seperated by line or backslash ( \ )
-\psql_meta_verb args...
-psql :var_name -> value
-meta commands \\ sql commands
-
-
-PGCONNECT_TIMEOUT || connect_timeout ( 3 )
-PGSSLMODE || sslmode ( disable )
-PGHOST || host || --host=  || ( $postgre_db_addr )
-PGREQUIREAUTH || require_auth ( scram-sha-256 )
-PGDATABASE || || --dbname= || $postgre_db_name
-PGPORT || || --port= || $postgre_db_port
-PGUSER || || --username= || $postgre_db_user_name
-PGPASSFILE || passfile || --no-password ( .pgpass file path )
-PGAPPNAME || application_name ( app_name )
-
-literal password : PGPASSWORD
-interactive password : --password
-
-PGSYSCONFDIR : pg_service.conf file path ???????
 
