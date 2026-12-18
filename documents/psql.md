@@ -175,7 +175,7 @@ printf '%s\n' "${psql_apt_real_pkgs_list[*]}"
 ```
 
 ```bash
-apt install $(bash list-postgre-packages.sh)
+apt install $(bash list-postgresql-packages.sh)
 apt install openssl
 ```
 
@@ -536,7 +536,7 @@ script_error_trap() {
 trap 'script_error_trap $? $LINENO "$BASH_COMMAND"' ERR
 declare bash_lib_pref='/usr/local/lib'
 declare bash_lib_bash_path="${bash_lib_pref}/bash.bash"
-declare bash_lib_crypt_path="${bash_lib_pref}/crypt.bash"
+declare bash_lib_crypt_path="${bash_lib_pref}/crpt.bash"
 declare bash_lib_psql_path="${bash_lib_pref}/psql.bash"
 [[ -f $bash_lib_bash_path ]]
 [[ -f $bash_lib_crypt_path ]]
