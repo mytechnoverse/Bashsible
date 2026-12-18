@@ -6,12 +6,12 @@ Create `enable-process-isolation.sh` :
 set -Eeuf -o pipefail
 shopt -s inherit_errexit
 script_error_trap() {
-    local script_exit_code=$1 script_line_number=$2 script_bash_command=$3
-    printf 'Error : Line %s : %s [ %s ]\n' $script_line_number "$script_bash_command" $script_exit_code >&2
+	local script_exit_code=$1 script_line_number=$2 script_bash_command=$3
+	printf 'Error : Line %s : %s [ %s ]\n' $script_line_number "$script_bash_command" $script_exit_code >&2
 }
 trap 'script_error_trap $? $LINENO "$BASH_COMMAND"' ERR
 proc_hide_grp_name='proc-hide'
-groupadd --force $proc_hide_grp_name || groupadd --system $proc_hide_grp_name
+getent group $proc_hide_grp_name >/dev/null || groupadd --system $proc_hide_grp_name
 proc_hide_grp_ent_line=$(getent group $proc_hide_grp_name)
 IFS=':' read -r _ _ proc_hide_grp_id _ <<< "$proc_hide_grp_ent_line"
 proc_path_def_mnt_opts=$(findmnt --noheadings --output OPTIONS --mountpoint /proc)
@@ -36,8 +36,6 @@ proc_hide_svc_name='proc-hide.service'
 sysd_svc_pref='/etc/systemd/system'
 sysd_svc_proc_hide_unit_path="${sysd_svc_pref}/${proc_hide_svc_name}"
 printf '%s' "$sysd_svc_proc_hide_unit_file" > $sysd_svc_proc_hide_unit_path
-systemctl daemon-reload
-systemctl is-enabled --quiet $proc_hide_svc_name || systemctl enable $proc_hide_svc_name
 IFS='' read -r -d $'\x1c' sysd_svc_logd_drpn_file <<-EOF
 	[Service]
 	SupplementaryGroups=$proc_hide_grp_name
@@ -47,12 +45,15 @@ sysd_svc_logd_name='systemd-logind.service'
 sysd_svc_logd_drpn_pref="/etc/systemd/system/${sysd_svc_logd_name}.d"
 mkdir $sysd_svc_logd_drpn_pref
 sysd_svc_logd_drpn_file_path="${sysd_svc_logd_drpn_pref}/${proc_hide_grp_name}.conf"
+printf '%s' "$sysd_svc_logd_drpn_file" > $sysd_svc_logd_drpn_file_path
 systemctl daemon-reload
+systemctl restart $sysd_svc_logd_name
+systemctl is-active --quiet $proc_hide_svc_name || systemctl start $proc_hide_svc_name
+systemctl is-enabled --quiet $proc_hide_svc_name || systemctl enable $proc_hide_svc_name
 ```
 
 ```bash
-bash enable-proc-isolation
-systemctl reboot
+bash enable-process-isolation.sh
 ```
 
 ```bash
@@ -67,8 +68,8 @@ Create `install-postgresql-repo.sh` :
 set -Eeuf -o pipefail
 shopt -s inherit_errexit
 script_error_trap() {
-    local script_exit_code=$1 script_line_number=$2 script_bash_command=$3
-    printf 'Error : Line %s : %s [ %s ]\n' $script_line_number "$script_bash_command" $script_exit_code >&2
+	local script_exit_code=$1 script_line_number=$2 script_bash_command=$3
+	printf 'Error : Line %s : %s [ %s ]\n' $script_line_number "$script_bash_command" $script_exit_code >&2
 }
 trap 'script_error_trap $? $LINENO "$BASH_COMMAND"' ERR
 command -v curl >/dev/null
@@ -97,9 +98,9 @@ printf '%s' "$apt_repo_src_file" > $apt_repo_src_path
 apt_prefs_pref='/etc/apt/preferences.d'
 apt_repo_pref_path="${apt_prefs_pref}/${apt_repo_name}.pref"
 IFS= read -r -d $'\x1c' apt_repo_pref_file <<-EOF
-    Package: *
-    Pin: origin $apt_repo_origin
-    Pin-Priority: 900
+	Package: *
+	Pin: release o=$apt_repo_origin
+	Pin-Priority: 900
 $(printf '\x1c')
 EOF
 printf '%s' "$apt_repo_pref_file" > $apt_repo_pref_path
@@ -110,15 +111,15 @@ bash install-postgresql-repo.sh
 apt update
 ```
 
-Create `list-postgre-packages.sh` :
+Create `list-postgresql-packages.sh` :
 
 ```bash
 #!/usr/bin/bash
 set -Eeuf -o pipefail
 shopt -s inherit_errexit
 script_error_trap() {
-    local script_exit_code=$1 script_line_number=$2 script_bash_command=$3
-    printf 'Error : Line %s : %s [ %s ]\n' $script_line_number "$script_bash_command" $script_exit_code >&2
+	local script_exit_code=$1 script_line_number=$2 script_bash_command=$3
+	printf 'Error : Line %s : %s [ %s ]\n' $script_line_number "$script_bash_command" $script_exit_code >&2
 }
 trap 'script_error_trap $? $LINENO "$BASH_COMMAND"' ERR
 apt::get_meta_pkg_deps() {
@@ -129,48 +130,48 @@ apt::get_meta_pkg_deps() {
 	local apt_meta_pkg_relz_comb="${apt_meta_pkg_name}/${apt_repo_sut_name}"
 	local apt_csh_out
 	local -a apt_csh_lines_list
-	local apt_csh_deps_line_regex='^[[:blank:]]*Depends:[[:blank:]]'
+	local apt_csh_deps_line_rgx='^[[:blank:]]*Depends:[[:blank:]]'
 	apt-cache show $apt_meta_pkg_relz_comb 1>/dev/null
 	apt_csh_out=$(apt-cache depends --no-pre-depends --no-recommends --no-suggests --no-conflicts --no-breaks --no-replaces --no-enhances $apt_meta_pkg_relz_comb)
 	[[ -n $apt_csh_out ]]
 	readarray -t apt_csh_lines_list <<< "$apt_csh_out"
 	for this_out_line in "${apt_csh_lines_list[@]}"
 	do
-		[[ $this_out_line =~ $apt_csh_deps_line_regex ]] || continue
+		[[ $this_out_line =~ $apt_csh_deps_line_rgx ]] || continue
 		read -r _ this_dep_name <<< "$this_out_line"
 		[[ -n $this_dep_name ]]
 		this_dep_name="${this_dep_name%%:*}"
 		apt_meta_pkg_deps_list+=( $this_dep_name )
 	done
 }
-platform_dist_ver_name=$(source /etc/os-release && printf '%s\n' $VERSION_CODENAME)
-postgre_apt_repo_sut_name="${platform_dist_ver_name}-pgdg"
-postgre_apt_real_pkgs_list=()
-postgre_srv_apt_meta_pkg_name='postgresql'
-postgre_srv_apt_meta_pkg_regex='^postgresql-[0-9]+$'
-postgre_srv_meta_pkg_deps_list=()
-apt::get_meta_pkg_deps $postgre_srv_apt_meta_pkg_name $postgre_apt_repo_sut_name postgre_srv_meta_pkg_deps_list
-for this_dep_name in "${postgre_srv_meta_pkg_deps_list[@]}"
+plat_dist_ver_name=$(source /etc/os-release && printf '%s\n' $VERSION_CODENAME)
+psql_apt_repo_sut_name="${plat_dist_ver_name}-pgdg"
+psql_apt_real_pkgs_list=()
+psql_srv_apt_meta_pkg_name='postgresql'
+psql_srv_apt_meta_pkg_regex='^postgresql-[0-9]+$'
+psql_srv_meta_pkg_deps_list=()
+apt::get_meta_pkg_deps $psql_srv_apt_meta_pkg_name $psql_apt_repo_sut_name psql_srv_meta_pkg_deps_list
+for this_dep_name in "${psql_srv_meta_pkg_deps_list[@]}"
 do
-	if [[ $this_dep_name =~ $postgre_srv_apt_meta_pkg_regex ]] 
+	if [[ $this_dep_name =~ $psql_srv_apt_meta_pkg_regex ]] 
 	then
-		postgre_apt_real_pkgs_list+=( $this_dep_name )
+		psql_apt_real_pkgs_list+=( $this_dep_name )
 		break
 	fi
 done
-postgre_clt_apt_meta_pkg_name='postgresql-client'
-postgre_clt_apt_meta_pkg_regex='^postgresql-client-[0-9]+$'
-postgre_clt_meta_pkg_deps_list=()
-apt::get_meta_pkg_deps $postgre_clt_apt_meta_pkg_name $postgre_apt_repo_sut_name postgre_clt_meta_pkg_deps_list
-for this_dep_name in "${postgre_clt_meta_pkg_deps_list[@]}"
+psql_clt_apt_meta_pkg_name='postgresql-client'
+psql_clt_apt_meta_pkg_regex='^postgresql-client-[0-9]+$'
+psql_clt_meta_pkg_deps_list=()
+apt::get_meta_pkg_deps $psql_clt_apt_meta_pkg_name $psql_apt_repo_sut_name psql_clt_meta_pkg_deps_list
+for this_dep_name in "${psql_clt_meta_pkg_deps_list[@]}"
 do
-	if [[ $this_dep_name =~ $postgre_clt_apt_meta_pkg_regex ]] 
+	if [[ $this_dep_name =~ $psql_clt_apt_meta_pkg_regex ]] 
 	then
-		postgre_apt_real_pkgs_list+=( $this_dep_name )
+		psql_apt_real_pkgs_list+=( $this_dep_name )
 		break
 	fi
 done
-printf '%s\n' "${postgre_apt_real_pkgs_list[*]}"
+printf '%s\n' "${psql_apt_real_pkgs_list[*]}"
 ```
 
 ```bash
@@ -208,8 +209,8 @@ bash::prmt_sec_twic() {
 	(( $# == 4 ))
 	local -n sec_var_ref=$1
 	local -n sec_frst_prmt_ref=$2
-	local -n sec_scnd_prmt_ref=$3
-	local vald_func_name=$4
+	local vald_func_name=$3
+	local -n sec_scnd_prmt_ref=$4
 	local sec_frst_atmt_var
 	local sec_scnd_atmt_var
 	while true
@@ -218,7 +219,7 @@ bash::prmt_sec_twic() {
 		printf '\n' >&2
 		IFS= read -r -s -p "$sec_scnd_prmt_ref" sec_scnd_atmt_var </dev/tty
 		printf '\n' >&2
-		[[ $sec_frst_atmt_var == $sec_scnd_atmt_var ]] || continue
+		[[ $sec_frst_atmt_var == "$sec_scnd_atmt_var" ]] || continue
 		$vald_func_name sec_frst_atmt_var && break
 	done
 	sec_var_ref="$sec_frst_atmt_var"
@@ -237,7 +238,7 @@ crpt::is_proc_hide() {
 	local this_proc_mnt_opt
 	for this_proc_mnt_opt in "${proc_mnt_opts_list[@]}"
 	do
-		[[ $this_proc_mnt_opt != 'hidepid=1' ]] || {
+		[[ $this_proc_mnt_opt != 'hidepid=noaccess' ]] || {
 			is_proc_hide=1
 			break
 		}
@@ -246,7 +247,7 @@ crpt::is_proc_hide() {
 }
 crpt::is_str_pos_num() {
 	(( $# == 1 ))
-	local -n $str_pos_num_ref=$1
+	local -n str_pos_num_ref=$1
 	[[ -n $str_pos_num_ref ]]
 	local pos_num_rgx='^[1-9][0-9]*$'
 	[[ $str_pos_num_ref =~ $pos_num_rgx ]]
@@ -260,10 +261,12 @@ crpt::is_str_asc() {
 	[[ $str_asc_ref =~ $str_asc_rgx ]]
 }
 crpt::prmt_sudo_user_pass() {
+	(( $# == 1 ))
 	local sudo_user_pass_var=$1
-	local sudo_user_pass_prmt='Enter Sudo User Password : '
+	local sudo_user_pass_frst_prmt='Enter Sudo User Password : '
+	local sudo_user_pass_scnd_prmt='Enter Sudo User Password Again : '
 	declare -F bash::prmt_sec_twic >/dev/null
-	bash::prmt_sec_twic sudo_user_pass_var sudo_user_pass_prmt crpt::is_str_asc
+	bash::prmt_sec_twic $sudo_user_pass_var sudo_user_pass_frst_prmt crpt::is_str_asc sudo_user_pass_scnd_prmt
 }
 crpt::is_str_hex() {
 	(( $# == 1 ))
@@ -272,7 +275,7 @@ crpt::is_str_hex() {
 	local str_hex_len=${#str_hex_ref}
 	(( str_hex_len % 2 == 0 ))
 	local str_hex_rgx='^[0-9a-fA-F]*$'
-    [[ $str_hex_ref =~ $str_hex_rgx ]]
+	[[ $str_hex_ref =~ $str_hex_rgx ]]
 }
 crpt::conv_asc_to_hex() {
 	(( $# == 2 ))
@@ -443,12 +446,12 @@ crpt::calc_user_pass_scrm_verf() {
 	crpt::conv_hex_to_b64_std user_pass_scrm_salt_hex_var user_pass_scrm_salt_b64_std_var
 	local user_pass_scrm_clit_key_hmac_data='Client Key'
 	local user_pass_scrm_clit_key_b64_std_var
-	crpt::calc_hmac_sec_hex_code_b64_std user_pass_scrm_key_hex_var user_pass_scrm_clit_key_b64_std_var user_pass_scrm_clit_key_hmac_data
+	crpt::calc_hmac_sec_hex_code_b64_std user_pass_scrm_salt_key_hex_var user_pass_scrm_clit_key_b64_std_var user_pass_scrm_clit_key_hmac_data
 	local user_pass_scrm_stor_key_b64_std_var
 	crpt::calc_hash_sha_256_data_dgst_b64_std user_pass_scrm_clit_key_b64_std_var user_pass_scrm_stor_key_b64_std_var
 	local user_pass_scrm_serv_key_hmac_data='Server Key'
 	local user_pass_scrm_serv_key_b64_std_var
-	crpt::calc_hmac_sec_hex_code_b64_std user_pass_scrm_key_hex_var user_pass_scrm_serv_key_b64_std_var user_pass_scrm_serv_key_hmac_data
+	crpt::calc_hmac_sec_hex_code_b64_std user_pass_scrm_salt_key_hex_var user_pass_scrm_serv_key_b64_std_var user_pass_scrm_serv_key_hmac_data
 	local user_pass_scrm_hash_alg_dgst_size="${user_pass_scrm_hash_alg_name_ref//[!0-9]/}"
 	user_pass_scrm_verf_ref="SCRAM-SHA-${user_pass_scrm_hash_alg_dgst_size}\$${user_pass_scrm_iter_ref}:${user_pass_scrm_salt_b64_std_var}\$${user_pass_scrm_stor_key_b64_std_var}:${user_pass_scrm_serv_key_b64_std_var}"
 }
@@ -457,30 +460,37 @@ crpt::calc_user_pass_scrm_verf() {
 create `/usr/local/lib/psql.bash` :
 
 ```bash
+declare -r PSQL_USER_IDEN_PREF='psql_user'
+declare -r PSQL_SCRM_HASH_ALG='SHA256'
+declare -r PSQL_SCRM_ITER='4096'
+declare -r PSQL_SCRM_KEY_LEN='32'
+declare -r PSQL_SCRM_SALT_LEN='16'
 psql::is_name_vald() {
+	(( $# == 1 ))
 	local -n psql_name_ref=$1
 	local psql_name_rgx='^[A-Za-z0-9-]*$'
-	[[ -n $psql_name_ref ]] && [[ $sql_name_ref =~ $psql_name_rgx ]]
+	[[ -n $psql_name_ref ]] && [[ $psql_name_ref =~ $psql_name_rgx ]]
 }
 psql::prmt_user_name() {
+	(( $# == 1 ))
 	local psql_user_name_var=$1
 	local psql_user_name_prmt='Enter PostgreSQL User Name : '
 	declare -F bash::prmt_data >/dev/null
-	bash::prmt_data psql_user_name_var psql_user_name_prmt psql::is_name_vald
+	bash::prmt_data $psql_user_name_var psql_user_name_prmt psql::is_name_vald
 }
 psql::calc_user_name_iden_name() {
 	(( $# == 2 ))
 	local psql_user_name_var=$1
-	local psql_user_iden_name_ref=$2
+	local -n psql_user_name_ref=$1
+	local -n psql_user_iden_name_ref=$2
 	psql::is_name_vald $psql_user_name_var
-	local psql_user_inde_pref='psql_user_'
-	psql_user_iden_name_ref="${psql_user_inde_pref}${psql_user_name_var}"
+	psql_user_iden_name_ref="${PSQL_USER_IDEN_PREF}_${psql_user_name_ref}"
 }
 psql::calc_user_name_pass() {
 	(( $# == 3 ))
 	local sudo_user_pass_var=$1
-	local psql_user_name_var=$2
-	local psql_user_pass_var=$3
+	local psql_user_pass_var=$2
+	local psql_user_name_var=$3
 	declare -F crpt::calc_iden_name_pass >/dev/null
 	local psql_user_iden_name
 	psql::calc_user_name_iden_name $psql_user_name_var psql_user_iden_name
@@ -491,91 +501,25 @@ psql::calc_user_pass_scrm_verf() {
 	local psql_user_pass_var=$1
 	local psql_user_pass_scrm_verf_var=$2
 	declare -F crpt::calc_user_pass_scrm_verf >/dev/null
-	psql_user_pass_scrm_hash_alg='SHA256'
-	psql_user_pass_scrm_iter='4096'
-	psql_user_pass_scrm_key_len='32'
-	psql_user_pass_scrm_salt_len='16'
-	crpt::calc_user_pass_scrm_verf psql_user_pass_scrm_hash_alg psql_user_pass_scrm_iter psql_user_pass_scrm_key_len $psql_user_pass_var psql_user_pass_scrm_salt_len $psql_user_pass_scrm_verf_var
+	crpt::calc_user_pass_scrm_verf PSQL_SCRM_HASH_ALG PSQL_SCRM_ITER PSQL_SCRM_KEY_LEN $psql_user_pass_var PSQL_SCRM_SALT_LEN $psql_user_pass_scrm_verf_var
 }
-psql::calc_qury_file_cret_user_scrm() {
+psql::calc_cret_user_scrm_qury() {
 	(( $# == 3 ))
 	local -n psql_user_name_ref=$1
 	local -n psql_user_pass_scrm_verf_ref=$2
-	local -n psql_cert_user_query_file_ref=$3
-	read -r -d $'\x1c' psql_cert_user_query_file_ref <<-EOF
+	local -n psql_cert_user_query_ref=$3
+	read -r -d $'\x1c' psql_cert_user_query_ref <<-EOF
 		BEGIN ;
 		CREATE USER "$psql_user_name_ref" WITH PASSWORD '${psql_user_pass_scrm_verf_ref}' ;
 		COMMIT ;
 	$(printf '\x1c')
 	EOF
 }
-psql::cret_trns_user_pass_file() {
-	(( $# == 5 ))
-	local -n psql_trns_tmp_pref_ref=$1
-	local psql_trns_user_pass_var=$2
-	local -n psql_trns_user_pass_ref=$2
-	local -n psql_trns_user_pass_file_path_ref=$3
-	local -n psql_trns_user_name_ref=$4
-	local -n psql_trns_user_db_name_ref=$5
-	[[ -d $psql_trns_tmp_pref_ref ]]
-	declare -F crpt::is_str_b64_url >/dev/null
-	crpt::is_str_b64_url $psql_trns_user_pass_var
-	local psql_user_pass_file_mode_var='600'
-	local psql_trns_user_pass_file_path_var
-	local psql_trns_user_pass_file_path_var="${psql_trns_tmp_pref_ref}/.pgpass"
-	touch $psql_trns_user_pass_file_path_var
-	chmod $psql_user_pass_file_mode_var $psql_trns_user_pass_file_path_var
-	printf '*:*:%s:%s:%s\n' $psql_trns_user_db_name_ref $psql_trns_user_name_ref $psql_trns_user_pass_ref > $psql_trns_user_pass_file_path_var
-	psql_trns_user_pass_file_path_ref=$psql_trns_user_pass_file_path_var
-}
-psql::cret_trns_admn_pass_file() {
-	(( $# == 3 ))
-	local psql_trns_tmp_pref_var=$1
-	local psql_trns_user_pass_var=$2
-	local psql_trns_user_pass_file_path_var=$3
-	local psql_trns_user_name_var='postgres'
-	local psql_trns_user_db_name_var='postgres'
-	psql::cret_trns_user_pass_file $psql_trns_tmp_pref_var $psql_trns_user_pass_var $psql_trns_user_pass_file_path_var $psql_trns_user_name_var $psql_trns_user_db_name_var
-}
-psql::cert_trns_qury_file() {
-	(( $# == 3 ))
-	local -n psql_trns_tmp_pref_ref=$1
-	local -n psql_trns_qury_file_ref=$2
-	local -n psql_trns_qury_file_path_ref=$3
-	[[ -d $psql_trns_tmp_pref_ref ]]
-	local psql_trns_qury_file_mode_var='600'
-	local psql_trns_qury_file_path_var
-	local psql_trns_qury_file_path_var="${psql_trns_tmp_pref_ref}/query.sql"
-	touch $psql_trns_qury_file_path_var
-	chmod $psql_trns_qury_file_mode_var $psql_trns_qury_file_path_var
-	printf '%s' "$psql_trns_qury_file_ref" > $psql_trns_qury_file_path_var
-	psql_trns_qury_file_path_ref=$psql_trns_qury_file_path_var
-}
-psql::run_trns() {
-	(( $# == 7 ))
-	local -n psql_trns_serv_ip_ref=$1
-	local -n psql_trns_serv_port_ref=$2
-	local -n psql_trns_db_name_ref=$3
-	local -n psql_trns_user_name_ref=$4
-	local -n psql_trns_user_pass_file_path_ref=$5
-	local -n psql_trns_qury_file_path_ref=$6
-	local -n psql_trns_qury_resp_ref=$7
-	[[ -f $psql_trns_user_pass_file_path_ref ]]
-	[[ -f $psql_trns_qury_file_path_ref ]]
-	export PGPASSFILE=$psql_trns_user_pass_file_path_ref
-	export PGCONNECT_TIMEOUT='5'
-	psql_trns_qury_resp_ref=$(psql --quiet --no-password --no-psqlrc --no-align --tuples-only -v ON_ERROR_STOP=1 --host=$psql_trns_serv_ip_ref --port=$psql_trns_serv_port_ref --dbname=$psql_trns_db_name_ref --username=$psql_trns_user_name_ref --file=$psql_trns_qury_file_path_ref)
-}
-psql::run_admn_trns() {
-	(( $# == 3 ))
-	local psql_trns_user_pass_file_path_var=$1
-	local psql_trns_qury_file_path_var=$2
-	local psql_trns_qury_resp_var=$3
-	local psql_serv_ip='127.0.0.1'
-	local psql_serv_port='5432'
-	local psql_db_name='postgres'
-	local psql_user_name='postgres'
-	psql::run_trns psql_serv_ip psql_serv_port psql_db_name psql_user_name $psql_trns_user_pass_file_path_var $psql_trns_qury_file_path_var $psql_trns_qury_resp_var
+psql::run_admn_qury() {
+	(( $# == 2 ))
+	local -n psql_qury_ref=$1
+	local -n psql_qury_resp_ref=$2
+	psql_qury_resp_ref=$(cd / && runuser --user=postgres -- env --ignore-environment PGCONNECT_TIMEOUT=10 /usr/bin/psql --quiet --no-password --no-psqlrc --no-align --tuples-only -v ON_ERROR_STOP=1 --host=/var/run/postgresql <<< "$psql_qury_ref")
 }
 ```
 
@@ -586,42 +530,32 @@ Create `create-postgres-user.sh` :
 set -Eeuf -o pipefail
 shopt -s inherit_errexit
 script_error_trap() {
-    local script_exit_code=$1 script_line_number=$2 script_bash_command=$3
-    printf 'Error : Line %s : %s [ %s ]\n' $script_line_number "$script_bash_command" $script_exit_code >&2
+	local script_exit_code=$1 script_line_number=$2 script_bash_command=$3
+	printf 'Error : Line %s : %s [ %s ]\n' $script_line_number "$script_bash_command" $script_exit_code >&2
 }
 trap 'script_error_trap $? $LINENO "$BASH_COMMAND"' ERR
-script_exit_trap() {
-	declare -p postgre_qury_tmp_pref &>/dev/null || return
-	[[ ! -d $postgre_qury_tmp_pref ]] || rm --recursive --force $postgre_qury_tmp_pref
-}
-trap script_exit_trap EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+declare bash_lib_pref='/usr/local/lib'
+declare bash_lib_bash_path="${bash_lib_pref}/bash.bash"
+declare bash_lib_crypt_path="${bash_lib_pref}/crypt.bash"
+declare bash_lib_psql_path="${bash_lib_pref}/psql.bash"
+[[ -f $bash_lib_bash_path ]]
+[[ -f $bash_lib_crypt_path ]]
+[[ -f $bash_lib_psql_path ]]
+source $bash_lib_bash_path
+source $bash_lib_crypt_path
+source $bash_lib_psql_path
 command -v openssl >/dev/null
 command -v psql >/dev/null
-declare psql_trns_tmp_pref
-psql_trns_tmp_pref=$(mktemp --directory)
-declare sudo_user_pass
-crpt::prmt_sudo_user_pass sudo_user_pass
-declare psql_supr_user_pass
-psql::calc_user_name_pass sudo_user_pass psql_supr_user_name psql_supr_user_pass
-declare psql_admn_pass_file_path
-psql::cret_trns_admn_pass_file psql_trns_tmp_pref psql_supr_user_pass psql_admn_pass_file_path
 declare psql_user_name
 psql::prmt_user_name psql_user_name
+declare sudo_user_pass
+crpt::prmt_sudo_user_pass sudo_user_pass
 declare psql_user_pass
-psql::calc_user_name_pass sudo_user_pass psql_user_name psql_user_pass
+psql::calc_user_name_pass sudo_user_pass psql_user_pass psql_user_name
+declare psql_user_pass_scrm_verf
 psql::calc_user_pass_scrm_verf psql_user_pass psql_user_pass_scrm_verf
-declare psql_cert_user_query_file
-psql::calc_qury_file_cert_user_scrm psql_user_name psql_user_pass_scrm_verf psql_cert_user_query_file
-declare psql_cert_user_query_file_path
-psql::cert_trns_qury_file psql_trns_tmp_pref psql_cert_user_query_file psql_cert_user_query_file_path
-declare psql_admn_trns_resp
-psql::run_admn_trns psql_admn_pass_file_path psql_cert_user_query_file_path psql_admn_trns_resp
+declare psql_cert_user_query
+psql::calc_cret_user_scrm_qury psql_user_name psql_user_pass_scrm_verf psql_cert_user_query
+declare psql_qury_resp
+psql::run_admn_qury psql_cert_user_query psql_qury_resp
 ```
-
-
-
-
-
-
