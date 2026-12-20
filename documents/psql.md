@@ -5,11 +5,11 @@ Create `enable-process-isolation.sh` :
 #!/usr/bin/bash
 set -Eeuf -o pipefail
 shopt -s inherit_errexit
-script_error_trap() {
-	local script_exit_code=$1 script_line_number=$2 script_bash_command=$3
-	printf 'Error : Line %s : %s [ %s ]\n' $script_line_number "$script_bash_command" $script_exit_code >&2
+script_err_trap() {
+	local script_exit_code=$1 script_line_num=$2 script_bash_cmd=$3
+	printf 'Error : Line %s : %s [ %s ]\n' $script_line_num "$script_bash_cmd" $script_exit_code >&2
 }
-trap 'script_error_trap $? $LINENO "$BASH_COMMAND"' ERR
+trap 'script_err_trap $? $LINENO "$BASH_COMMAND"' ERR
 proc_hide_grp_name='proc-hide'
 getent group $proc_hide_grp_name >/dev/null || groupadd --system $proc_hide_grp_name
 proc_hide_grp_ent_line=$(getent group $proc_hide_grp_name)
@@ -67,11 +67,11 @@ Create `install-postgresql-repo.sh` :
 #!/usr/bin/bash
 set -Eeuf -o pipefail
 shopt -s inherit_errexit
-script_error_trap() {
-	local script_exit_code=$1 script_line_number=$2 script_bash_command=$3
-	printf 'Error : Line %s : %s [ %s ]\n' $script_line_number "$script_bash_command" $script_exit_code >&2
+script_err_trap() {
+	local script_exit_code=$1 script_line_num=$2 script_bash_cmd=$3
+	printf 'Error : Line %s : %s [ %s ]\n' $script_line_num "$script_bash_cmd" $script_exit_code >&2
 }
-trap 'script_error_trap $? $LINENO "$BASH_COMMAND"' ERR
+trap 'script_err_trap $? $LINENO "$BASH_COMMAND"' ERR
 command -v curl >/dev/null
 apt_repo_name='postgre'
 apt_repo_key_url='https://www.postgresql.org/media/keys/ACCC4CF8.asc'
@@ -117,11 +117,11 @@ Create `list-postgresql-packages.sh` :
 #!/usr/bin/bash
 set -Eeuf -o pipefail
 shopt -s inherit_errexit
-script_error_trap() {
-	local script_exit_code=$1 script_line_number=$2 script_bash_command=$3
-	printf 'Error : Line %s : %s [ %s ]\n' $script_line_number "$script_bash_command" $script_exit_code >&2
+script_err_trap() {
+	local script_exit_code=$1 script_line_num=$2 script_bash_cmd=$3
+	printf 'Error : Line %s : %s [ %s ]\n' $script_line_num "$script_bash_cmd" $script_exit_code >&2
 }
-trap 'script_error_trap $? $LINENO "$BASH_COMMAND"' ERR
+trap 'script_err_trap $? $LINENO "$BASH_COMMAND"' ERR
 apt::get_meta_pkg_deps() {
 	(( $# == 3 ))
 	local apt_meta_pkg_name=$1
@@ -355,17 +355,6 @@ crpt::calc_hmac_sec_hex_code_b64_std() {
 	hmac_code_hex=$(printf '%s' "$hmac_data_ref" | openssl mac -digest SHA256 -macopt hexkey:$hmac_sec_hex_ref HMAC)
 	crpt::conv_hex_to_b64_std hmac_code_hex $hmac_code_b64_std_var
 }
-crpt::calc_iden_name_pass() {
-	(( $# == 3 ))
-	local iden_name_var=$1
-	local mast_sec_var=$2
-	local ident_pass_var=$3
-	local mast_sec_hex
-	local iden_pass_b64_std_var
-	crpt::conv_asc_to_hex $mast_sec_var mast_sec_hex
-	crpt::calc_hmac_sec_hex_code_b64_std mast_sec_hex iden_pass_b64_std_var $iden_name_var
-	crpt::conv_b64_std_to_url iden_pass_b64_std_var $ident_pass_var
-}
 crpt::read_bin_echo_dgst_sha_256_hex() {
 	[[ ! -t 0 ]]
 	local dgst_sha_256_hex_val
@@ -373,6 +362,20 @@ crpt::read_bin_echo_dgst_sha_256_hex() {
 	dgst_sha_256_hex_val=${dgst_sha_256_hex_val##* }
 	dgst_sha_256_hex_val=${dgst_sha_256_hex_val,,}
 	printf '%s\n' $dgst_sha_256_hex_val
+}
+crpt::calc_iden_name_pass() {
+	(( $# == 3 ))
+	local iden_name_var=$1
+	local mast_sec_var=$2
+	local -n mast_sec_ref=$2
+	local ident_pass_var=$3
+	local mast_sec_hex
+	local iden_pass_b64_std_var
+	crpt::is_str_asc $mast_sec_var
+	local mast_sec_dgst_hex
+	mast_sec_dgst_hex=$(printf '%s' "$mast_sec_ref" | crpt::read_bin_echo_dgst_sha_256_hex)
+	crpt::calc_hmac_sec_hex_code_b64_std mast_sec_dgst_hex iden_pass_b64_std_var $iden_name_var
+	crpt::conv_b64_std_to_url iden_pass_b64_std_var $ident_pass_var
 }
 crpt::calc_hash_sha_256_data_dgst_b64_std() {
 	(( $# == 2 ))
@@ -439,7 +442,7 @@ crpt::calc_user_pass_scrm_verf() {
 	local user_pass_hex_var
 	crpt::conv_asc_to_hex $user_pass_var user_pass_hex_var
 	local user_pass_scrm_salt_hex_var
-	crpt::calc_rand_hex user_pass_scrm_salt_byte_len_var user_pass_scrm_salt_hex_var
+	crpt::calc_rand_hex $user_pass_scrm_salt_byte_len_var user_pass_scrm_salt_hex_var
 	local user_pass_scrm_salt_key_hex_var
 	crpt::calc_salt_key_hex $user_pass_scrm_hash_alg_name_var $user_pass_scrm_iter_var $user_pass_scrm_key_byte_len_var user_pass_scrm_salt_hex_var user_pass_hex_var user_pass_scrm_salt_key_hex_var
 	local user_pass_scrm_salt_b64_std_var
@@ -452,8 +455,7 @@ crpt::calc_user_pass_scrm_verf() {
 	local user_pass_scrm_serv_key_hmac_data='Server Key'
 	local user_pass_scrm_serv_key_b64_std_var
 	crpt::calc_hmac_sec_hex_code_b64_std user_pass_scrm_salt_key_hex_var user_pass_scrm_serv_key_b64_std_var user_pass_scrm_serv_key_hmac_data
-	local user_pass_scrm_hash_alg_dgst_size="${user_pass_scrm_hash_alg_name_ref//[!0-9]/}"
-	user_pass_scrm_verf_ref="SCRAM-SHA-${user_pass_scrm_hash_alg_dgst_size}\$${user_pass_scrm_iter_ref}:${user_pass_scrm_salt_b64_std_var}\$${user_pass_scrm_stor_key_b64_std_var}:${user_pass_scrm_serv_key_b64_std_var}"
+	user_pass_scrm_verf_ref="SCRAM-SHA-256\$${user_pass_scrm_iter_ref}:${user_pass_scrm_salt_b64_std_var}\$${user_pass_scrm_stor_key_b64_std_var}:${user_pass_scrm_serv_key_b64_std_var}"
 }
 ```
 
@@ -461,6 +463,7 @@ create `/usr/local/lib/psql.bash` :
 
 ```bash
 declare -r PSQL_USER_IDEN_PREF='psql_user'
+declare -r PSQL_TOUT_SEC='5'
 declare -r PSQL_SCRM_HASH_ALG='SHA256'
 declare -r PSQL_SCRM_ITER='4096'
 declare -r PSQL_SCRM_KEY_LEN='32'
@@ -477,6 +480,49 @@ psql::prmt_user_name() {
 	local psql_user_name_prmt='Enter PostgreSQL User Name : '
 	declare -F bash::prmt_data >/dev/null
 	bash::prmt_data $psql_user_name_var psql_user_name_prmt psql::is_name_vald
+}
+psql::prmt_db_name() {
+	(( $# == 1 ))
+	local psql_db_name_var=$1
+	local psql_db_name_prmt='Enter PostgreSQL Database Name : '
+	declare -F bash::prmt_data >/dev/null
+	bash::prmt_data $psql_db_name_var psql_db_name_prmt psql::is_name_vald
+}
+psql::calc_list_users_qury() {
+	(( $# == 1 ))
+	local -n psql_list_users_query_ref=$1
+	read -r -d $'\x1c' psql_list_users_query_ref <<-EOF
+		SELECT rolname FROM pg_roles WHERE rolcanlogin AND rolname !~ '^pg_'
+	$(printf '\x1c')
+	EOF
+}
+psql::calc_list_dbs_qury() {
+	(( $# == 1 ))
+	local -n psql_list_dbs_query_ref=$1
+	read -r -d $'\x1c' psql_list_dbs_query_ref <<-EOF
+		SELECT datname FROM pg_database WHERE NOT datistemplate
+	$(printf '\x1c')
+	EOF
+}
+psql::calc_does_db_name_exst_qury() {
+	(( $# == 2 ))
+	local psql_db_name_var=$1
+	local -n psql_db_name_ref=$1
+	local -n psql_does_db_name_exst_qury_ref=$2
+	read -r -d $'\x1c' psql_does_db_name_exst_qury_ref <<-EOF
+		SELECT 1 FROM pg_database WHERE datname = '$psql_db_name_ref' AND NOT datistemplate
+	$(printf '\x1c')
+	EOF
+}
+psql::calc_does_user_name_exst_qury() {
+	(( $# == 2 ))
+	local psql_user_name_var=$1
+	local -n psql_user_name_ref=$1
+	local -n psql_does_user_name_exst_qury_ref=$2
+	read -r -d $'\x1c' psql_does_user_name_exst_qury_ref <<-EOF
+		SELECT 1 FROM pg_roles WHERE rolname = '$psql_user_name_ref' AND rolcanlogin
+	$(printf '\x1c')
+	EOF
 }
 psql::calc_user_name_iden_name() {
 	(( $# == 2 ))
@@ -510,8 +556,20 @@ psql::calc_cret_user_scrm_qury() {
 	local -n psql_cert_user_query_ref=$3
 	read -r -d $'\x1c' psql_cert_user_query_ref <<-EOF
 		BEGIN ;
-		CREATE USER "$psql_user_name_ref" WITH PASSWORD '${psql_user_pass_scrm_verf_ref}' ;
+		CREATE ROLE "$psql_user_name_ref" LOGIN PASSWORD '${psql_user_pass_scrm_verf_ref}' ;
 		COMMIT ;
+	$(printf '\x1c')
+	EOF
+}
+psql::calc_cret_db_qury() {
+	(( $# == 3 ))
+	local -n psql_user_name_ref=$1
+	local psql_db_name_var=$2
+	local -n psql_db_name_ref=$2
+	local -n psql_cret_db_query_ref=$3
+	psql::is_name_vald $psql_db_name_var
+	read -r -d $'\x1c' psql_cret_db_query_ref <<-EOF
+	CREATE DATABASE "$psql_db_name_ref" OWNER "$psql_user_name_ref" ;
 	$(printf '\x1c')
 	EOF
 }
@@ -519,8 +577,56 @@ psql::run_admn_qury() {
 	(( $# == 2 ))
 	local -n psql_qury_ref=$1
 	local -n psql_qury_resp_ref=$2
-	psql_qury_resp_ref=$(cd / && runuser --user=postgres -- env --ignore-environment PGCONNECT_TIMEOUT=10 /usr/bin/psql --quiet --no-password --no-psqlrc --no-align --tuples-only -v ON_ERROR_STOP=1 --host=/var/run/postgresql <<< "$psql_qury_ref")
+	psql_qury_resp_ref=$(cd / && runuser --user=postgres -- env --ignore-environment PGCONNECT_TIMEOUT=$PSQL_TOUT_SEC /usr/bin/psql --quiet --no-password --no-psqlrc --no-align --tuples-only -v ON_ERROR_STOP=1 --host=/var/run/postgresql <<< "$psql_qury_ref")
 }
+psql::does_user_name_exst() {
+	(( $# == 1 ))
+	local psql_user_name_var=$1
+	psql::is_name_vald $psql_user_name_var
+	local psql_does_user_name_exst_qury
+	psql::calc_does_user_name_exst_qury $psql_user_name_var psql_does_user_name_exst_qury
+	local psql_does_user_name_exst_qury_resp
+	psql::run_admn_qury psql_does_user_name_exst_qury psql_does_user_name_exst_qury_resp
+	[[ $psql_does_user_name_exst_qury_resp == 1 ]]
+}
+psql::does_db_name_exst() {
+	(( $# == 1 ))
+	local psql_db_name_var=$1
+	psql::is_name_vald $psql_db_name_var
+	local psql_does_db_name_exst_qury
+	psql::calc_does_db_name_exst_qury $psql_db_name_var psql_does_db_name_exst_qury
+	local psql_does_db_name_exst_qury_resp
+	psql::run_admn_qury psql_does_db_name_exst_qury psql_does_db_name_exst_qury_resp
+	[[ $psql_does_db_name_exst_qury_resp == 1 ]]
+}
+```
+
+Create `list-postgres-users.sh` :
+
+```bash
+#!/usr/bin/bash
+set -Eeuf -o pipefail
+shopt -s inherit_errexit
+script_err_trap() {
+	local script_exit_code=$1 script_line_num=$2 script_bash_cmd=$3
+	printf 'Error : Line %s : %s [ %s ]\n' $script_line_num "$script_bash_cmd" $script_exit_code >&2
+}
+trap 'script_err_trap $? $LINENO "$BASH_COMMAND"' ERR
+declare bash_lib_pref='/usr/local/lib'
+declare bash_lib_psql_path="${bash_lib_pref}/psql.bash"
+[[ -f $bash_lib_psql_path ]]
+source $bash_lib_psql_path
+command -v psql >/dev/null
+declare psql_list_users_query
+psql::calc_list_users_qury psql_list_users_query
+declare psql_list_users_qury_resp
+psql::run_admn_qury psql_list_users_query psql_list_users_qury_resp
+[[ -n $psql_list_users_qury_resp ]]
+readarray -t psql_users_list <<< "$psql_list_users_qury_resp"
+for psql_this_user_name in "${psql_users_list[@]}"
+do
+	printf '%s\n' $psql_this_user_name
+done
 ```
 
 Create `create-postgres-user.sh` :
@@ -529,25 +635,26 @@ Create `create-postgres-user.sh` :
 #!/usr/bin/bash
 set -Eeuf -o pipefail
 shopt -s inherit_errexit
-script_error_trap() {
-	local script_exit_code=$1 script_line_number=$2 script_bash_command=$3
-	printf 'Error : Line %s : %s [ %s ]\n' $script_line_number "$script_bash_command" $script_exit_code >&2
+script_err_trap() {
+	local script_exit_code=$1 script_line_num=$2 script_bash_cmd=$3
+	printf 'Error : Line %s : %s [ %s ]\n' $script_line_num "$script_bash_cmd" $script_exit_code >&2
 }
-trap 'script_error_trap $? $LINENO "$BASH_COMMAND"' ERR
+trap 'script_err_trap $? $LINENO "$BASH_COMMAND"' ERR
 declare bash_lib_pref='/usr/local/lib'
-declare bash_lib_bash_path="${bash_lib_pref}/bash.bash"
-declare bash_lib_crypt_path="${bash_lib_pref}/crpt.bash"
 declare bash_lib_psql_path="${bash_lib_pref}/psql.bash"
-[[ -f $bash_lib_bash_path ]]
-[[ -f $bash_lib_crypt_path ]]
+declare bash_lib_bash_path="${bash_lib_pref}/bash.bash"
+declare bash_lib_crpt_path="${bash_lib_pref}/crpt.bash"
 [[ -f $bash_lib_psql_path ]]
-source $bash_lib_bash_path
-source $bash_lib_crypt_path
+[[ -f $bash_lib_bash_path ]]
+[[ -f $bash_lib_crpt_path ]]
 source $bash_lib_psql_path
-command -v openssl >/dev/null
+source $bash_lib_bash_path
+source $bash_lib_crpt_path
 command -v psql >/dev/null
+command -v openssl >/dev/null
 declare psql_user_name
 psql::prmt_user_name psql_user_name
+psql::does_user_name_exst psql_user_name && false
 declare sudo_user_pass
 crpt::prmt_sudo_user_pass sudo_user_pass
 declare psql_user_pass
@@ -559,3 +666,94 @@ psql::calc_cret_user_scrm_qury psql_user_name psql_user_pass_scrm_verf psql_cert
 declare psql_qury_resp
 psql::run_admn_qury psql_cert_user_query psql_qury_resp
 ```
+
+Create `print-postgres-user-password.sh` :
+
+```bash
+#!/usr/bin/bash
+set -Eeuf -o pipefail
+shopt -s inherit_errexit
+script_err_trap() {
+	local script_exit_code=$1 script_line_num=$2 script_bash_cmd=$3
+	printf 'Error : Line %s : %s [ %s ]\n' $script_line_num "$script_bash_cmd" $script_exit_code >&2
+}
+trap 'script_err_trap $? $LINENO "$BASH_COMMAND"' ERR
+declare bash_lib_pref='/usr/local/lib'
+declare bash_lib_psql_path="${bash_lib_pref}/psql.bash"
+declare bash_lib_bash_path="${bash_lib_pref}/bash.bash"
+declare bash_lib_crpt_path="${bash_lib_pref}/crpt.bash"
+[[ -f $bash_lib_psql_path ]]
+[[ -f $bash_lib_bash_path ]]
+[[ -f $bash_lib_crpt_path ]]
+source $bash_lib_psql_path
+source $bash_lib_bash_path
+source $bash_lib_crpt_path
+command -v openssl >/dev/null
+declare psql_user_name
+psql::prmt_user_name psql_user_name
+declare sudo_user_pass
+crpt::prmt_sudo_user_pass sudo_user_pass
+declare psql_user_pass
+psql::calc_user_name_pass sudo_user_pass psql_user_pass psql_user_name
+printf '%s\n' "$psql_user_pass"
+```
+
+Create `list-postgres-databases.sh` :
+
+```bash
+#!/usr/bin/bash
+set -Eeuf -o pipefail
+shopt -s inherit_errexit
+script_err_trap() {
+	local script_exit_code=$1 script_line_num=$2 script_bash_cmd=$3
+	printf 'Error : Line %s : %s [ %s ]\n' $script_line_num "$script_bash_cmd" $script_exit_code >&2
+}
+trap 'script_err_trap $? $LINENO "$BASH_COMMAND"' ERR
+declare bash_lib_pref='/usr/local/lib'
+declare bash_lib_psql_path="${bash_lib_pref}/psql.bash"
+[[ -f $bash_lib_psql_path ]]
+source $bash_lib_psql_path
+command -v psql >/dev/null
+declare psql_list_dbs_query
+psql::calc_list_dbs_qury psql_list_dbs_query
+declare psql_list_dbs_qury_resp
+psql::run_admn_qury psql_list_dbs_query psql_list_dbs_qury_resp
+[[ -n $psql_list_dbs_qury_resp ]]
+readarray -t psql_dbs_list <<< "$psql_list_dbs_qury_resp"
+for psql_this_db_name in "${psql_dbs_list[@]}"
+do
+	printf '%s\n' $psql_this_db_name
+done
+```
+
+Create `create-postgres-database.sh` :
+
+```bash
+#!/usr/bin/bash
+set -Eeuf -o pipefail
+shopt -s inherit_errexit
+script_err_trap() {
+	local script_exit_code=$1 script_line_num=$2 script_bash_cmd=$3
+	printf 'Error : Line %s : %s [ %s ]\n' $script_line_num "$script_bash_cmd" $script_exit_code >&2
+}
+trap 'script_err_trap $? $LINENO "$BASH_COMMAND"' ERR
+declare bash_lib_pref='/usr/local/lib'
+declare bash_lib_psql_path="${bash_lib_pref}/psql.bash"
+declare bash_lib_bash_path="${bash_lib_pref}/bash.bash"
+[[ -f $bash_lib_psql_path ]]
+[[ -f $bash_lib_bash_path ]]
+source $bash_lib_psql_path
+source $bash_lib_bash_path
+command -v psql >/dev/null
+declare psql_user_name
+psql::prmt_user_name psql_user_name
+declare psql_db_name
+psql::does_user_name_exst psql_user_name
+psql::prmt_db_name psql_db_name
+psql::does_db_name_exst psql_db_name && false
+declare psql_cert_db_query
+psql::calc_cret_db_qury psql_user_name psql_db_name psql_cert_db_query
+declare psql_qury_resp
+psql::run_admn_qury psql_cert_db_query psql_qury_resp
+```
+

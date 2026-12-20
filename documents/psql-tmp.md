@@ -144,20 +144,6 @@ bash::prmt_data postgre_db_name postgre_db_prmt postgre::is_name_vald
 ```
 
 
-postgre_db_prmt='Enter PostgreSQL Database Name : '
-bash::prmt_data postgre_db_name postgre_db_prmt postgre::is_name_vald
-
-
-
-CREATE DATABASE "$psql_db_name" OWNER "$psql_user_name" ;
-
-
-
-
-```bash
-bash create-postgres-database.sh
-
-```
 
 
 
