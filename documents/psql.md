@@ -488,11 +488,19 @@ psql::prmt_db_name() {
 	declare -F bash::prmt_data >/dev/null
 	bash::prmt_data $psql_db_name_var psql_db_name_prmt psql::is_name_vald
 }
+psql::calc_vers_qury() {
+	(( $# == 1 ))
+	local -n psql_vers_query_ref=$1
+	read -r -d $'\x1c' psql_vers_query_ref <<-EOF
+		SHOW server_version_num ;
+	$(printf '\x1c')
+	EOF
+}
 psql::calc_list_users_qury() {
 	(( $# == 1 ))
 	local -n psql_list_users_query_ref=$1
 	read -r -d $'\x1c' psql_list_users_query_ref <<-EOF
-		SELECT rolname FROM pg_roles WHERE rolcanlogin AND rolname !~ '^pg_'
+		SELECT rolname FROM pg_roles WHERE rolcanlogin AND rolname !~ '^pg_' ;
 	$(printf '\x1c')
 	EOF
 }
@@ -500,7 +508,7 @@ psql::calc_list_dbs_qury() {
 	(( $# == 1 ))
 	local -n psql_list_dbs_query_ref=$1
 	read -r -d $'\x1c' psql_list_dbs_query_ref <<-EOF
-		SELECT datname FROM pg_database WHERE NOT datistemplate
+		SELECT datname FROM pg_database WHERE NOT datistemplate ;
 	$(printf '\x1c')
 	EOF
 }
@@ -510,7 +518,7 @@ psql::calc_does_db_name_exst_qury() {
 	local -n psql_db_name_ref=$1
 	local -n psql_does_db_name_exst_qury_ref=$2
 	read -r -d $'\x1c' psql_does_db_name_exst_qury_ref <<-EOF
-		SELECT 1 FROM pg_database WHERE datname = '$psql_db_name_ref' AND NOT datistemplate
+		SELECT 1 FROM pg_database WHERE datname = '$psql_db_name_ref' AND NOT datistemplate ;
 	$(printf '\x1c')
 	EOF
 }
@@ -520,7 +528,7 @@ psql::calc_does_user_name_exst_qury() {
 	local -n psql_user_name_ref=$1
 	local -n psql_does_user_name_exst_qury_ref=$2
 	read -r -d $'\x1c' psql_does_user_name_exst_qury_ref <<-EOF
-		SELECT 1 FROM pg_roles WHERE rolname = '$psql_user_name_ref' AND rolcanlogin
+		SELECT 1 FROM pg_roles WHERE rolname = '$psql_user_name_ref' AND rolcanlogin ;
 	$(printf '\x1c')
 	EOF
 }
@@ -578,6 +586,16 @@ psql::run_admn_qury() {
 	local -n psql_qury_ref=$1
 	local -n psql_qury_resp_ref=$2
 	psql_qury_resp_ref=$(cd / && runuser --user=postgres -- env --ignore-environment PGCONNECT_TIMEOUT=$PSQL_TOUT_SEC /usr/bin/psql --quiet --no-password --no-psqlrc --no-align --tuples-only -v ON_ERROR_STOP=1 --host=/var/run/postgresql <<< "$psql_qury_ref")
+}
+psql::get_vers() {
+	(( $# == 1 ))
+	local -n psql_vers_ref=$1
+	local psql_vers_qury
+	psql::calc_vers_qury psql_vers_qury
+	local psql_vers_qury_resp
+	psql::run_admn_qury psql_vers_qury psql_vers_qury_resp
+	[[ -n $psql_vers_qury_resp ]]
+	psql_vers_ref="$(( psql_vers_qury_resp / 10000 ))"
 }
 psql::does_user_name_exst() {
 	(( $# == 1 ))
