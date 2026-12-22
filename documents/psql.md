@@ -230,132 +230,149 @@ Create `/usr/local/lib/crpt.bash` :
 
 ```bash
 crpt::is_proc_hide() {
-	local proc_mnt_opts
-	local proc_mnt_opts_list
-	proc_mnt_opts=$(findmnt --noheadings --types proc --target /proc --output OPTIONS)
-	IFS=, read -r -a proc_mnt_opts_list <<< "$proc_mnt_opts"
-	local is_proc_hide=0
-	local this_proc_mnt_opt
-	for this_proc_mnt_opt in "${proc_mnt_opts_list[@]}"
+	local crpt_proc_mnt_opts
+	local crpt_proc_mnt_opts_list
+	crpt_proc_mnt_opts=$(findmnt --noheadings --types proc --target /proc --output OPTIONS)
+	IFS=, read -r -a crpt_proc_mnt_opts_list <<< "$crpt_proc_mnt_opts"
+	local crpt_is_proc_hide=0
+	local crpt_this_proc_mnt_opt
+	for crpt_this_proc_mnt_opt in "${crpt_proc_mnt_opts_list[@]}"
 	do
-		[[ $this_proc_mnt_opt != 'hidepid=noaccess' ]] || {
-			is_proc_hide=1
+		[[ $crpt_this_proc_mnt_opt != 'hidepid=noaccess' ]] || {
+			crpt_is_proc_hide=1
 			break
 		}
 	done
-	(( is_proc_hide ))
+	(( crpt_is_proc_hide ))
 }
-crpt::is_str_pos_num() {
+crpt::is_str_num_pos() {
 	(( $# == 1 ))
-	local -n str_pos_num_ref=$1
-	[[ -n $str_pos_num_ref ]]
-	local pos_num_rgx='^[1-9][0-9]*$'
-	[[ $str_pos_num_ref =~ $pos_num_rgx ]]
+	local -n crpt_str_num_pos_ref=$1
+	[[ -n $crpt_str_num_pos_ref ]]
+	local crpt_num_pos_rgx='^[1-9][0-9]*$'
+	[[ $crpt_str_num_pos_ref =~ $crpt_num_pos_rgx ]]
 }
 crpt::is_str_asc() {
 	(( $# == 1 ))
-	local -n str_asc_ref=$1
-	[[ -n $str_asc_ref ]]
+	local -n crpt_str_asc_ref=$1
+	[[ -n $crpt_str_asc_ref ]]
 	local LC_ALL=C
-	local str_asc_rgx='^[!-~]+$'
-	[[ $str_asc_ref =~ $str_asc_rgx ]]
+	local crpt_str_asc_rgx='^[!-~]+$'
+	[[ $crpt_str_asc_ref =~ $crpt_str_asc_rgx ]]
 }
 crpt::prmt_sudo_user_pass() {
 	(( $# == 1 ))
-	local sudo_user_pass_var=$1
-	local sudo_user_pass_frst_prmt='Enter Sudo User Password : '
-	local sudo_user_pass_scnd_prmt='Enter Sudo User Password Again : '
+	local crpt_sudo_user_pass_var=$1
+	local crpt_sudo_user_pass_frst_prmt='Enter Sudo User Password : '
+	local crpt_sudo_user_pass_scnd_prmt='Enter Sudo User Password Again : '
 	declare -F bash::prmt_sec_twic >/dev/null
-	bash::prmt_sec_twic $sudo_user_pass_var sudo_user_pass_frst_prmt crpt::is_str_asc sudo_user_pass_scnd_prmt
+	bash::prmt_sec_twic $crpt_sudo_user_pass_var crpt_sudo_user_pass_frst_prmt crpt::is_str_asc crpt_sudo_user_pass_scnd_prmt
 }
 crpt::is_str_hex() {
 	(( $# == 1 ))
-	local -n str_hex_ref=$1
-	[[ -n $str_hex_ref ]]
-	local str_hex_len=${#str_hex_ref}
-	(( str_hex_len % 2 == 0 ))
-	local str_hex_rgx='^[0-9a-fA-F]*$'
-	[[ $str_hex_ref =~ $str_hex_rgx ]]
+	local -n crpt_str_hex_ref=$1
+	[[ -n $crpt_str_hex_ref ]]
+	local crpt_str_hex_len=${#crpt_str_hex_ref}
+	(( crpt_str_hex_len % 2 == 0 ))
+	local crpt_str_hex_rgx='^[0-9a-fA-F]*$'
+	[[ $crpt_str_hex_ref =~ $crpt_str_hex_rgx ]]
 }
 crpt::conv_asc_to_hex() {
 	(( $# == 2 ))
-	local -n str_asc_ref=$1
-	local str_asc_var=$1
-	local -n str_hex_ref=$2
-	crpt::is_str_asc $str_asc_var
-	local str_hex_val=''
-	local str_asc_len=${#str_asc_ref}
-	local str_asc_indx
-	for(( str_asc_indx = 0 ; str_asc_indx < str_asc_len ; str_asc_indx++ ))
+	local -n crpt_str_asc_ref=$1
+	local crpt_str_asc_var=$1
+	local -n crpt_str_hex_ref=$2
+	crpt::is_str_asc $crpt_str_asc_var
+	local crpt_str_hex_val=''
+	local crpt_str_asc_len=${#crpt_str_asc_ref}
+	local crpt_str_asc_indx
+	for(( crpt_str_asc_indx = 0 ; crpt_str_asc_indx < crpt_str_asc_len ; crpt_str_asc_indx++ ))
 	do
-		printf -v str_hex_val '%s%02x' "$str_hex_val" "'${str_asc_ref:str_asc_indx:1}"
+		printf -v crpt_str_hex_val '%s%02x' "$crpt_str_hex_val" "'${crpt_str_asc_ref:crpt_str_asc_indx:1}"
 	done
-	str_hex_ref=$str_hex_val
+	crpt_str_hex_ref=$crpt_str_hex_val
 }
 crpt::echo_hex_to_bin() {
 	(( $# == 1 ))
-	local str_hex_var=$1
-	local -n str_hex_ref=$1
-	crpt::is_str_hex $str_hex_var
-	printf '%b' "${str_hex_ref//??/\\x&}"
+	local crpt_str_hex_var=$1
+	local -n crpt_str_hex_ref=$1
+	crpt::is_str_hex $crpt_str_hex_var
+	printf '%b' "${crpt_str_hex_ref//??/\\x&}"
 }
 crpt::conv_hex_to_b64_std() {
 	(( $# == 2 ))
-	local str_hex_var=$1
-	local -n str_hex_ref=$1
-	local -n str_b64_std_ref=$2
-	crpt::is_str_hex $str_hex_var
-	str_b64_std_ref=$(printf '%b' "${str_hex_ref//??/\\x&}" | base64 --wrap=0)
+	local crpt_str_hex_var=$1
+	local -n crpt_str_hex_ref=$1
+	local -n crpt_str_b64_std_ref=$2
+	crpt::is_str_hex $crpt_str_hex_var
+	crpt_str_b64_std_ref=$(printf '%b' "${crpt_str_hex_ref//??/\\x&}" | base64 --wrap=0)
 }
 crpt::is_str_b64_std() {
 	(( $# == 1 ))
-	local -n str_b64_std_ref=$1
-	[[ -n $str_b64_std_ref ]]
-	local str_b64_std_len=${#str_b64_std_ref}
-	(( str_b64_std_len % 4 == 0 ))
-	local str_b64_std_rgx='^[A-Za-z0-9+/]+={0,2}$'
-	[[ $str_b64_std_ref =~ $str_b64_std_rgx ]]
+	local -n crpt_str_b64_std_ref=$1
+	[[ -n $crpt_str_b64_std_ref ]]
+	local crpt_str_b64_std_len=${#crpt_str_b64_std_ref}
+	(( crpt_str_b64_std_len % 4 == 0 ))
+	local crpt_str_b64_std_rgx='^[A-Za-z0-9+/]+={0,2}$'
+	[[ $crpt_str_b64_std_ref =~ $crpt_str_b64_std_rgx ]]
 }
 crpt::is_str_b64_url() {
 	(( $# == 1 ))
-	local -n str_b64_url_ref=$1
-	[[ -n $str_b64_url_ref ]]
-	local str_b64_url_len=${#str_b64_url_ref}
-	(( str_b64_url_len % 4 != 1 ))
-	local str_b64_url_rgx='^[A-Za-z0-9_-]*$'
-	[[ $str_b64_url_ref =~ $str_b64_url_rgx ]]
+	local -n crpt_str_b64_url_ref=$1
+	[[ -n $crpt_str_b64_url_ref ]]
+	local crpt_str_b64_url_len=${#crpt_str_b64_url_ref}
+	(( crpt_str_b64_url_len % 4 != 1 ))
+	local crpt_str_b64_url_rgx='^[A-Za-z0-9_-]*$'
+	[[ $crpt_str_b64_url_ref =~ $crpt_str_b64_url_rgx ]]
 }
 crpt::echo_b64_std_to_bin() {
 	(( $# == 1 ))
-	local str_b64_std_var=$1
-	local -n str_b64_std_ref=$1
-	crpt::is_str_b64_std $str_b64_std_var
-	printf '%s' $str_b64_std_ref | base64 --decode
+	local crpt_str_b64_std_var=$1
+	local -n crpt_str_b64_std_ref=$1
+	crpt::is_str_b64_std $crpt_str_b64_std_var
+	printf '%s' $crpt_str_b64_std_ref | base64 --decode
 }
 crpt::conv_b64_std_to_url() {
 	(( $# == 2 ))
-	local str_b64_std_var=$1
-	local -n str_b64_std_ref=$1
-	local -n str_b64_url_ref=$2
-	local str_b64_url_rep
-	crpt::is_str_b64_std $str_b64_std_var
-	str_b64_url_rep=${str_b64_std_ref//+/-}
-	str_b64_url_rep=${str_b64_url_rep//\//_}
-	str_b64_url_ref=${str_b64_url_rep//=/}
+	local crpt_str_b64_std_var=$1
+	local -n crpt_str_b64_std_ref=$1
+	local -n crpt_str_b64_url_ref=$2
+	crpt::is_str_b64_std $crpt_str_b64_std_var
+	local crpt_str_b64_url_var
+	crpt_str_b64_url_var=${crpt_str_b64_std_ref//+/-}
+	crpt_str_b64_url_var=${crpt_str_b64_url_var//\//_}
+	crpt_str_b64_url_ref=${crpt_str_b64_url_var//=/}
 }
-crpt::calc_hmac_sec_hex_code_b64_std() {
-	(( $# == 3 ))
-	local -n hmac_sec_hex_ref=$1
-	local hmac_code_b64_std_var=$2
-	local -n hmac_data_ref=$3
-	local hmac_code_hex
-	[[ -n $hmac_sec_hex_ref ]]
-	[[ -n $hmac_data_ref ]]
+crpt::conv_hex_to_b64_url() {
+	(( $# == 2 ))
+	local crpt_hex_var=$1
+	local crpt_b64_url_var=$1
+	local crpt_b64_std_var
+	crpt::conv_hex_to_b64_std $crpt_hex_var crpt_b64_std_var
+	crpt::conv_b64_std_to_url crpt_b64_std_var crpt_b64_url_var
+}
+crpt::read_bin_echo_hmac_sha_256_code_hex() {
+	(( $# == 1 ))
+	local crpt_hmac_key_hex_var=$1
+	local -n crpt_hmac_key_hex_ref=$1
 	crpt::is_proc_hide
-	hmac_code_hex=$(printf '%s' "$hmac_data_ref" | openssl mac -digest SHA256 -macopt hexkey:$hmac_sec_hex_ref HMAC)
-	crpt::conv_hex_to_b64_std hmac_code_hex $hmac_code_b64_std_var
+	crpt::is_str_hex $crpt_hmac_key_hex_var
+	[[ ! -t 0 ]]
+	local crpt_mac_cmd_out
+	crpt_mac_cmd_out=$(openssl mac -digest SHA256 -macopt hexkey:$crpt_hmac_key_hex_ref HMAC)
+	crpt_mac_cmd_out=${crpt_mac_cmd_out,,}
+	printf '%s\n' $crpt_mac_cmd_out
 }
-crpt::read_bin_echo_dgst_sha_256_hex() {
+crpt::calc_hmac_sha_256_data_asc_code_hex() {
+	(( $# == 3 ))
+	local crpt_hmac_data_asc_var=$1
+	local -n crpt_hmac_data_asc_ref=$1
+	local crpt_hmac_key_hex_var=$2
+	local -n crpt_hmac_code_hex_ref=$3
+	crpt::is_str_asc crpt_hmac_data_asc_var
+	crpt_hmac_code_hex_ref=$(printf '%s' "$crpt_hmac_data_asc_ref" | crpt::read_bin_echo_hmac_sha_256_code_hex crpt_hmac_key_hex_var)
+}
+crpt::read_bin_echo_hash_sha_256_dgst_hex() {
 	[[ ! -t 0 ]]
 	local dgst_sha_256_hex_val
 	dgst_sha_256_hex_val=$(openssl dgst -sha256 -hex)
@@ -363,28 +380,82 @@ crpt::read_bin_echo_dgst_sha_256_hex() {
 	dgst_sha_256_hex_val=${dgst_sha_256_hex_val,,}
 	printf '%s\n' $dgst_sha_256_hex_val
 }
-crpt::calc_iden_name_pass() {
-	(( $# == 3 ))
-	local iden_name_var=$1
-	local mast_sec_var=$2
-	local -n mast_sec_ref=$2
-	local ident_pass_var=$3
-	local mast_sec_hex
-	local iden_pass_b64_std_var
-	crpt::is_str_asc $mast_sec_var
-	local mast_sec_dgst_hex
-	mast_sec_dgst_hex=$(printf '%s' "$mast_sec_ref" | crpt::read_bin_echo_dgst_sha_256_hex)
-	crpt::calc_hmac_sec_hex_code_b64_std mast_sec_dgst_hex iden_pass_b64_std_var $iden_name_var
-	crpt::conv_b64_std_to_url iden_pass_b64_std_var $ident_pass_var
-}
-crpt::calc_hash_sha_256_data_dgst_b64_std() {
+crpt::calc_hash_sha_256_data_asc_dgst_hex() {
 	(( $# == 2 ))
-	local hash_sha_256_data_var=$1
-	local hash_sha_256_dgst_var=$2
-	crpt::is_str_b64_std $hash_sha_256_data_var
-	local dgst_sha_256_hex_var
-	dgst_sha_256_hex_var=$(crpt::echo_b64_std_to_bin $hash_sha_256_data_var | crpt::read_bin_echo_dgst_sha_256_hex)
-	crpt::conv_hex_to_b64_std dgst_sha_256_hex_var $hash_sha_256_dgst_var
+	local crpt_hash_sha_256_data_asc_var=$1
+	local -n crpt_hash_sha_256_data_asc_ref=$1
+	local -n crpt_hash_sha_256_dgst_hex_ref=$2
+	crpt::is_str_asc $crpt_hash_sha_256_data_asc_var
+	crpt_hash_sha_256_dgst_hex_ref=$(printf '%s' "$crpt_hash_sha_256_data_asc_ref" | crpt::read_bin_echo_hash_sha_256_dgst_hex)	
+}
+crpt::calc_hash_sha_256_data_hex_std_dgst_hex() {
+	(( $# == 2 ))
+	local crpt_hash_sha_256_data_hex_var=$1
+	local -n crpt_hash_sha_256_dgst_hex_ref=$2
+	crpt::is_str_hex $crpt_hash_sha_256_data_hex_var
+	crpt_hash_sha_256_dgst_hex_ref=$(crpt::echo_hex_to_bin $crpt_hash_sha_256_data_hex_var | crpt::read_bin_echo_hash_sha_256_dgst_hex)	
+}
+crpt::calc_hash_sha_256_data_b64_std_dgst_hex() {
+	(( $# == 2 ))
+	local crpt_hash_sha_256_data_b64_std_var=$1
+	local -n crpt_hash_sha_256_dgst_hex_ref=$2
+	crpt::is_str_b64_std $crpt_hash_sha_256_data_b64_std_var
+	crpt_hash_sha_256_dgst_hex_ref=$(crpt::echo_b64_std_to_bin $crpt_hash_sha_256_data_b64_std_var | crpt::read_bin_echo_hash_sha_256_dgst_hex)	
+}
+crpt::run_open_ssl_kdf_cmd() {
+	(( $# == 2 ))
+	local -n crpt_kdf_cmd_opts_list_ref=$1
+	local -n crpt_kdf_cmd_out_hex_ref=$2
+	crpt::is_proc_hide
+	local crpt_kdf_cmd_out
+	crpt_kdf_cmd_out=$(openssl kdf "${crpt_kdf_cmd_opts_list_ref[@]}")
+	[[ -n $crpt_kdf_cmd_out ]]
+	crpt_kdf_cmd_out=${crpt_kdf_cmd_out//:/}
+	crpt_kdf_cmd_out_hex_ref=${crpt_kdf_cmd_out,,}
+}
+crpt::calc_iden_pass() {
+	(( $# == 6 ))
+	local crpt_iden_pass_len_var=$1
+	local -n crpt_iden_pass_len_ref=$1
+	local crpt_iden_pass_iter_var=$2
+	local -n crpt_iden_pass_iter_ref=$2
+	local crpt_iden_pass_ram_mby_var=$3
+	local -n crpt_iden_pass_ram_mby_ref=$3
+	local crpt_iden_name_var=$4
+	local crpt_sudo_user_pass_var=$5
+	local crpt_iden_pass_var=$6
+	crpt::is_str_num_pos $crpt_iden_pass_len_var
+	crpt::is_str_num_pos $crpt_iden_pass_iter_var
+	crpt::is_str_num_pos $crpt_iden_pass_ram_mby_var
+	local crpt_iden_pass_ram_kby_var=$(( crpt_iden_pass_ram_mby_ref * 1024 ))
+	crpt::is_str_asc $crpt_iden_name_var
+	crpt::is_str_asc $crpt_sudo_user_pass_var
+	local crpt_iden_name_dgst_hex_var
+	crpt::calc_hash_sha_256_data_asc_dgst_hex $crpt_iden_name_var crpt_iden_name_dgst_hex_var
+	crpt::is_str_hex crpt_iden_name_dgst_hex_var
+	local crpt_sudo_user_pass_dgst_hex_var
+	crpt::calc_hash_sha_256_data_asc_dgst_hex $crpt_sudo_user_pass_var crpt_sudo_user_pass_dgst_hex_var
+	crpt::is_str_hex crpt_sudo_user_pass_dgst_hex_var
+	local crpt_iden_pass_hex_var
+	local crpt_iden_pass_kdf_opts_list=(
+		"-keylen"
+		"${crpt_iden_pass_len_ref}"
+		"-kdfopt"
+		"iter:${crpt_iden_pass_iter_ref}"
+		"-kdfopt"
+		"hexpass:${crpt_sudo_user_pass_dgst_hex}"
+		"-kdfopt"
+		"hexsalt:${crpt_iden_name_dgst_hex_var}"
+		"-kdfopt"
+		"lanes:1"
+		"-kdfopt"
+		"threads:1"
+		"-kdfopt"
+		"memcost:${crpt_iden_pass_ram_kby_var}"
+		"ARGON2ID"
+	)
+	crpt::run_open_ssl_kdf_cmd crpt_iden_pass_kdf_opts_list crpt_iden_pass_hex_var
+	crpt::conv_hex_to_b64_url crpt_iden_pass_hex_var crpt_iden_pass_var
 }
 crpt::calc_rand_hex() {
 	(( $# == 2 ))
@@ -393,40 +464,37 @@ crpt::calc_rand_hex() {
 	[[ -n $rand_byte_len_ref ]]
 	rand_hex_ref=$(openssl rand -hex $rand_byte_len_ref)
 }
-crpt::calc_salt_key_hex() {
+crpt::calc_iden_pass_scrm_key_hex() {
 	(( $# == 6 ))
-	local -n salt_key_hash_alg_ref=$1
-	local salt_key_iter_var=$2
-	local -n salt_key_iter_ref=$2
-	local salt_key_byte_len_var=$3
-	local -n salt_key_byte_len_ref=$3
-	local salt_hex_var=$4
-	local -n salt_hex_ref=$4
-	local key_hex_var=$5 
-	local -n key_hex_ref=$5
-	local -n salt_key_hex_ref=$6
-	crpt::is_proc_hide
-	crpt::is_str_pos_num $salt_key_iter_var
-	crpt::is_str_pos_num $salt_key_byte_len_var
-	crpt::is_str_hex $salt_hex_var
-	crpt::is_str_hex $key_hex_var
-	local kdf_opts_list=(
+	local -n crpt_iden_pass_scrm_key_hex_var=$1
+	local crpt_iden_pass_hex_var=$2
+	local -n crpt_iden_pass_hex_ref=$2
+	local crpt_iden_pass_scrm_salt_hex_var=$3
+	local -n crpt_iden_pass_scrm_salt_hex_ref=$3
+	local crpt_iden_pass_scrm_key_len_var=$4
+	local -n crpt_iden_pass_scrm_key_len_ref=$4
+	local crpt_iden_pass_scrm_iter_var=$5
+	local -n crpt_iden_pass_scrm_iter_ref=$5
+	local -n crpt_iden_pass_scrm_hash_alg_ref=$6
+	crpt::is_str_hex $crpt_iden_pass_hex_var
+	crpt::is_str_hex $crpt_iden_pass_scrm_salt_hex_var
+	crpt::is_str_num_pos $crpt_iden_pass_scrm_key_len_var
+	crpt::is_str_num_pos $crpt_iden_pass_scrm_iter_var
+	[[ -n $crpt_iden_pass_scrm_hash_alg_ref ]]
+	local crpt_iden_pass_scrm_kdf_opts_list=(
 		"-keylen"
-		"${salt_key_byte_len_ref}"
+		"${crpt_iden_pass_scrm_key_len_ref}"
 		"-kdfopt"
-		"digest:${salt_key_hash_alg_ref}"
+		"iter:${crpt_iden_pass_scrm_iter_ref}"
 		"-kdfopt"
-		"hexpass:${key_hex_ref}"
+		"hexpass:${crpt_iden_pass_hex_ref}"
 		"-kdfopt"
-		"hexsalt:${salt_hex_ref}"
+		"hexsalt:${crpt_iden_pass_scrm_salt_hex_ref}"
 		"-kdfopt"
-		"iter:${salt_key_iter_ref}"
+		"digest:${crpt_iden_pass_scrm_hash_alg_ref}"
 		"PBKDF2"
 	)
-	local salt_key_hex_val
-	salt_key_hex_val=$(openssl kdf "${kdf_opts_list[@]}")
-	salt_key_hex_val=${salt_key_hex_val//[:[:space:]]/}
-	salt_key_hex_ref=${salt_key_hex_val,,}
+	crpt::run_open_ssl_kdf_cmd crpt_iden_pass_scrm_kdf_opts_list crpt_iden_pass_scrm_key_hex_var
 }
 crpt::calc_user_pass_scrm_verf() {
 	(( $# == 6 ))
@@ -444,25 +512,68 @@ crpt::calc_user_pass_scrm_verf() {
 	local user_pass_scrm_salt_hex_var
 	crpt::calc_rand_hex $user_pass_scrm_salt_byte_len_var user_pass_scrm_salt_hex_var
 	local user_pass_scrm_salt_key_hex_var
-	crpt::calc_salt_key_hex $user_pass_scrm_hash_alg_name_var $user_pass_scrm_iter_var $user_pass_scrm_key_byte_len_var user_pass_scrm_salt_hex_var user_pass_hex_var user_pass_scrm_salt_key_hex_var
+	crpt::calc_iden_pass_scrm_key_hex user_pass_scrm_salt_key_hex_var user_pass_hex_var user_pass_scrm_salt_hex_var $user_pass_scrm_key_byte_len_var $user_pass_scrm_iter_var $user_pass_scrm_hash_alg_name_var
 	local user_pass_scrm_salt_b64_std_var
 	crpt::conv_hex_to_b64_std user_pass_scrm_salt_hex_var user_pass_scrm_salt_b64_std_var
 	local user_pass_scrm_clit_key_hmac_data='Client Key'
 	local user_pass_scrm_clit_key_b64_std_var
+
+
+crpt::calc_hmac_sha_256_data_asc_code_hex user_pass_scrm_clit_key_hmac_data 
+crpt::conv_hex_to_b64_std hmac_code_hex $hmac_code_b64_std_var
+
+
 	crpt::calc_hmac_sec_hex_code_b64_std user_pass_scrm_salt_key_hex_var user_pass_scrm_clit_key_b64_std_var user_pass_scrm_clit_key_hmac_data
+	local user_pass_scrm_stor_key_hex_var
+	crpt::calc_hash_sha_256_data_b64_std_dgst_hex user_pass_scrm_clit_key_b64_std_var user_pass_scrm_stor_key_hex_var
 	local user_pass_scrm_stor_key_b64_std_var
-	crpt::calc_hash_sha_256_data_dgst_b64_std user_pass_scrm_clit_key_b64_std_var user_pass_scrm_stor_key_b64_std_var
+	crpt::conv_hex_to_b64_std user_pass_scrm_stor_key_hex_var user_pass_scrm_stor_key_b64_std_var
 	local user_pass_scrm_serv_key_hmac_data='Server Key'
 	local user_pass_scrm_serv_key_b64_std_var
+
+
+
+
+
+
+
+
+
+
 	crpt::calc_hmac_sec_hex_code_b64_std user_pass_scrm_salt_key_hex_var user_pass_scrm_serv_key_b64_std_var user_pass_scrm_serv_key_hmac_data
 	user_pass_scrm_verf_ref="SCRAM-SHA-256\$${user_pass_scrm_iter_ref}:${user_pass_scrm_salt_b64_std_var}\$${user_pass_scrm_stor_key_b64_std_var}:${user_pass_scrm_serv_key_b64_std_var}"
 }
+
+
+
+
+
+remove :
+crpt::calc_hmac_sec_hex_code_b64_std() {
+	(( $# == 3 ))
+	local -n hmac_sec_hex_ref=$1
+	local hmac_code_b64_std_var=$2
+	local -n hmac_data_ref=$3
+	local hmac_code_hex
+	[[ -n $hmac_sec_hex_ref ]]
+	[[ -n $hmac_data_ref ]]
+	crpt::is_proc_hide
+	hmac_code_hex=$(printf '%s' "$hmac_data_ref" | openssl mac -digest SHA256 -macopt hexkey:$hmac_sec_hex_ref HMAC)
+	crpt::conv_hex_to_b64_std hmac_code_hex $hmac_code_b64_std_var
+}
+
+
+
+
 ```
 
 create `/usr/local/lib/psql.bash` :
 
 ```bash
-declare -r PSQL_USER_IDEN_PREF='psql_user'
+declare -r PSQL_IDEN_PREF='psql_user'
+declare -r PSQL_IDEN_PASS_LEN='32'
+declare -r PSQL_IDEN_PASS_ITER='4'
+declare -r PSQL_IDEN_PASS_RAM_MBY='512'
 declare -r PSQL_TOUT_SEC='5'
 declare -r PSQL_SCRM_HASH_ALG='SHA256'
 declare -r PSQL_SCRM_ITER='4096'
@@ -538,7 +649,7 @@ psql::calc_user_name_iden_name() {
 	local -n psql_user_name_ref=$1
 	local -n psql_user_iden_name_ref=$2
 	psql::is_name_vald $psql_user_name_var
-	psql_user_iden_name_ref="${PSQL_USER_IDEN_PREF}_${psql_user_name_ref}"
+	psql_user_iden_name_ref="${PSQL_IDEN_PREF}_${psql_user_name_ref}"
 }
 psql::calc_user_name_pass() {
 	(( $# == 3 ))
