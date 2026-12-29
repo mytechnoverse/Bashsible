@@ -82,7 +82,7 @@ apt_repo_sut_name="${platform_dist_ver_name}-pgdg"
 apt_repo_comp_name='main'
 apt_repo_key=$(curl --ipv4 --http2 --tlsv1.3 --silent --show-error --fail-with-body --connect-timeout 3 --location --url $apt_repo_key_url --compressed)
 apt_keys_pref='/etc/apt/keyrings'
-apt_repo_key_path="${apt_keys_pref}/${apt_repo_name}-archive-keyring.asc"
+apt_repo_key_path="${apt_keys_pref}/${apt_repo_name}.asc"
 printf '%s\n' "$apt_repo_key" > $apt_repo_key_path
 IFS= read -r -d $'\x1c' apt_repo_src_file <<-EOF
 	Types: deb
