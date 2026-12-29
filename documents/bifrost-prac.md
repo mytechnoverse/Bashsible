@@ -50,15 +50,22 @@ printf '%s\n' "$bfrt_mcp_lib_url" > mcp-library.json
 cp mcp-library.json /etc/bifrost
 chown root:bifrost /etc/bifrost/mcp-library.json
 chmod 640 /etc/bifrost/mcp-library.json
+bfrt_open_api_url='https://getbifrost.ai/openapi-oss.json'
+bfrt_open_api_file=$(curl --ipv4 --http2 --tlsv1.3 --silent --show-error --fail-with-body --connect-timeout 3 --location --compressed --url $bfrt_open_api_url)
+printf '%s\n' "$bfrt_open_api_url" > openapi.json
+cp openapi.json /etc/bifrost
+chown root:bifrost /etc/bifrost/openapi.json
+chmod 640 /etc/bifrost/openapi.json
 ```
 
 Create `/etc/bifrost/bifrost.env` :
 
 ```ini
-APP_HOST='127.0.0.1'
-APP_PORT='3000'
-LOG_LEVEL='info'
-LOG_STYLE='json'
+BFRT_IP='127.0.0.1'
+BFRT_PORT='3000'
+BFRT_LOG_LVL='info'
+BFRT_LOG_MODE='json'
+BFRT_URL='https://bifrost.internal'
 BFRT_ADMN_USER='bifrost'
 BFRT_ADMN_PASS=''
 BFRT_ENC_KEY=''
@@ -83,19 +90,21 @@ Create `/etc/bifrost/config.json` :
 ```json
 {
 	"$schema": "https://www.getbifrost.ai/schema",
-    "encryption_key": "env.BFRT_ENC_KEY",
-    "governance": {
-        "auth_config": {
-            "is_enabled": true ,
-            "admin_username": "env.BFRT_ADMN_USER",
-            "admin_password": "env.BFRT_ADMN_PASS"
-        }
-    },
+	"encryption_key": "env.BFRT_ENC_KEY",
+	"governance": {
+		"auth_config": {
+			"is_enabled": true ,
+			"admin_username": "env.BFRT_ADMN_USER",
+			"admin_password": "env.BFRT_ADMN_PASS"
+		}
+	} ,
 	"client": {
-        "drop_excess_requests": true ,
+		"bifrost_url": "env.BFRT_URL" ,
+		"allowed_origins": [ "https://bifrost.internal" ] ,
+		"drop_excess_requests": true ,
 		"enforce_auth_on_inference": true ,
-        "max_request_body_size_mb": 100 ,
-        "allowed_origins": [ "*" ]
+		"bifrost_mcp_allow_writes": false ,
+		"max_request_body_size_mb": 100
 	},
 	"config_store": {
 		"enabled": true,
@@ -123,9 +132,10 @@ Create `/etc/bifrost/config.json` :
 	},
 	"framework": {
 		"pricing": {
-			"pricing_url": "file:///etc/bifrost/pricing.json",
-			"model_parameters_url": "file:///etc/bifrost/model-parameters.json",
-			"mcp_library_url": "file:///etc/bifrost/mcp-library.json",
+			"pricing_url": "file:///etc/bifrost/pricing.json" ,
+			"model_parameters_url": "file:///etc/bifrost/model-parameters.json" ,
+			"mcp_library_url": "file:///etc/bifrost/mcp-library.json" ,
+			"openapi_url": "file:///etc/bifrost/openapi.json" ,
 			"pricing_sync_interval": 86400 ,
 			"mcp_library_sync_interval": 86400
 		}
@@ -136,7 +146,7 @@ Create `/etc/bifrost/config.json` :
 				{
 					"name": "openai-main",
 					"value": "env.BFRT_OPAI_API_KEY",
-					"models": ["*"],
+					"models": [ "gpt-6.2-sol" , "gpt-6.3-astra" ] ,
 					"weight": 1.0
 				}
 			],
@@ -145,10 +155,10 @@ Create `/etc/bifrost/config.json` :
                 "default_request_timeout_in_seconds": 600 ,
                 "max_retries": 0
             },
-            "concurrency_and_buffer_size": {
-                "concurrency": 20 ,
-                "buffer_size": 30
-            },
+			"concurrency_and_buffer_size": {
+				"concurrency": 20 ,
+				"buffer_size": 30
+			},
 			"proxy_config": {
 				"type": "http",
 				"url": "env.BFRT_PRXY_URL" ,
@@ -198,10 +208,11 @@ Wants=network-online.target
 After=network-online.target postgresql.service
 
 [Service]
+Type=exec
 User=bifrost
 Group=bifrost
 EnvironmentFile=/etc/bifrost/bifrost.env
-ExecStart=/usr/local/bin/bifrost -app-dir /etc/bifrost
+ExecStart=/usr/local/bin/bifrost -app-dir /etc/bifrost -host $BFRT_IP -port $BFRT_PORT -log-level $BFRT_LOG_LVL -log-style $BFRT_LOG_MODE
 Restart=on-failure
 RestartSec=5
 
@@ -215,6 +226,14 @@ systemctl enable --now bifrost
 systemctl status bifrost
 curl http://127.0.0.1:3000/health
 journalctl -u bifrost -f
+```
+
+### TLS :
+
+```bash
+cp internal.root.ca.crt /usr/local/share/ca-certificates/
+chmod 644 /usr/local/share/ca-certificates/internal.root.ca.crt
+update-ca-certificates
 ```
 
 ### Nginx :
