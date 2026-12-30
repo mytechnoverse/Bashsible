@@ -65,7 +65,6 @@ BFRT_IP='127.0.0.1'
 BFRT_PORT='3000'
 BFRT_LOG_LVL='info'
 BFRT_LOG_MODE='json'
-BFRT_URL='https://bifrost.internal'
 BFRT_ADMN_USER='bifrost'
 BFRT_ADMN_PASS=''
 BFRT_ENC_KEY=''
@@ -99,11 +98,9 @@ Create `/etc/bifrost/config.json` :
 		}
 	} ,
 	"client": {
-		"bifrost_url": "env.BFRT_URL" ,
-		"allowed_origins": [ "https://bifrost.internal" ] ,
+		"allowed_origins": [ "*" ] ,
 		"drop_excess_requests": true ,
 		"enforce_auth_on_inference": true ,
-		"bifrost_mcp_allow_writes": false ,
 		"max_request_body_size_mb": 100
 	},
 	"config_store": {
@@ -135,7 +132,7 @@ Create `/etc/bifrost/config.json` :
 			"pricing_url": "file:///etc/bifrost/pricing.json" ,
 			"model_parameters_url": "file:///etc/bifrost/model-parameters.json" ,
 			"mcp_library_url": "file:///etc/bifrost/mcp-library.json" ,
-			"openapi_url": "file:///etc/bifrost/openapi.json" ,
+			"openapi_url": "openapi.json" ,
 			"pricing_sync_interval": 86400 ,
 			"mcp_library_sync_interval": 86400
 		}
@@ -232,33 +229,225 @@ journalctl -u bifrost -f
 
 ```bash
 cp internal.root.ca.crt /usr/local/share/ca-certificates/
-chmod 644 /usr/local/share/ca-certificates/internal.root.ca.crt
+cp internal.inter.ca.crt /usr/local/share/ca-certificates/
 update-ca-certificates
 ```
 
+```bash
+curl --output yq-go --url https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
+cp yq-go /usr/local/bin/
+chmod 755 /usr/local/bin/yq-go
+yq-go --version
+```
+
+Create `/etc/systemd/system/mongodb-thp.service` :
+
+```ini
+[Unit]
+Description=Enable Transparent Huge Page for MongoDB
+DefaultDependencies=no
+After=sysinit.target local-fs.target
+Before=mongod.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'cd /sys/kernel/mm/transparent_hugepage && echo always > enabled && echo defer+madvise > defrag && echo 0 > khugepaged/max_ptes_none'
+
+[Install]
+WantedBy=basic.target
+```
+
+```bash
+systemctl daemon-reload
+systemctl start mongodb-thp.service
+systemctl enable mongodb-thp.service
+```
+
+```bash
+grep --quiet --fixed-strings '[always]' /sys/kernel/mm/transparent_hugepage/enabled && echo true
+grep --quiet --fixed-strings '[defer+madvise]' /sys/kernel/mm/transparent_hugepage/defrag && echo true
+(( $(< /sys/kernel/mm/transparent_hugepage/khugepaged/max_ptes_none) )) || echo true
+```
+
+Create `/etc/sysctl.d/60-mongodb-thp.conf` :
+
+```ini
+vm.swappiness=1
+vm.overcommit_memory=1
+```
+
+```bash
+sysctl --system
+(( $(sysctl --value vm.swappiness) - 1 )) || echo true
+(( $(sysctl --value vm.overcommit_memory) - 1 )) || echo true
+```
+
+```bash
+curl https://pgp.mongodb.com/server-9.asc -o mongodb-9.asc
+cp mongodb-9.asc /etc/apt/keyrings/
+```
+
+Create `/etc/apt/sources.list.d/mongodb-9.sources` :
+
+```text
+Types: deb
+URIs: https://repo.mongodb.org/apt/ubuntu
+Suites: resolute/mongodb-org/9.0
+Components: multiverse
+Signed-By: /etc/apt/keyrings/mongodb-9.asc
+```
+
+```bash
+apt update
+apt install mongodb-org
+mongod --version
+yq-go --inplace 'del(.systemLog.destination)' /etc/mongod.conf
+env mong_cash_gby=1.0 yq-go --inplace '.storage.wiredTiger.engineConfig.cacheSizeGB = env(mong_cash_gby)' /etc/mongod.conf
+env mong_auth_swch=enabled yq-go --inplace '.security.authorization = strenv(mong_auth_swch)' /etc/mongod.conf
+mkdir /etc/systemd/system/mongod.service.d/
+```
+
+Create `/etc/systemd/system/mongod.service.d/override.conf` :
+
+```ini
+[Service]
+StandardOutput=journal
+StandardError=journal
+```
+
+```bash
+systemctl daemon-reload
+systemctl restart mongod
+systemctl status mongod
+journalctl -u mongod
+systemctl is-enabled --quiet mongod || systemctl enable mongod
+```
+
+Create `create-mongodb-admin-user.js` :
+
+```js
+const mong_admn_user_name = "mongo" ;
+const mong_admn_db_name = "admin" ;
+const mong_admn_user_pass = process.env[ "mong_admn_user_pass" ] ;
+const mong_admn_db_obj = db.getSiblingDB( mong_admn_db_name );
+const mong_cret_admn_user_cmd_obj = {
+	createUser: mong_admn_user_name ,
+	pwd: mong_admn_user_pass ,
+	mechanisms: [ "SCRAM-SHA-256" ] ,
+	digestPassword: true ,
+	roles: [
+		{
+			role: "root" ,
+			db: mong_admn_db_name
+		}
+	]
+} ;
+const mong_cret_admn_user_res = mong_admn_db_obj.runCommand( mong_cret_admn_user_cmd_obj ) ;
+if ( mong_cret_admn_user_res.ok !== 1 ) { exit( 1 ) }
+```
+
+```bash
+export mong_admn_user_pass='mongo'
+mongosh 'mongodb://127.0.0.1:27017/?connectTimeoutMS=5000' --norc --quiet --file create-mongodb-admin-user.js
+```
+
+Create `create-mongodb-user.js` :
+
+```js
+const mong_admn_user_name = "mongo" ;
+const mong_admn_db_name = "admin" ;
+const mong_admn_user_pass = process.env[ "mong_admn_user_pass" ] ;
+const mong_db_name = process.env[ "mong_db_name" ] ;
+const mong_user_name = process.env[ "mong_user_name" ] ;
+const mong_user_pass = process.env[ "mong_user_pass" ] ;
+const mong_admn_db_obj = db.getSiblingDB( mong_admn_db_name );
+const mong_admn_user_auth_obj = {
+	user: mong_admn_user_name ,
+	pwd: mong_admn_user_pass ,
+	mechanism: "SCRAM-SHA-256"
+} ;
+const mong_auth_res = mong_admn_db_obj.auth( mong_admn_user_auth_obj );
+if ( mong_auth_res !== 1 ) { exit( 1 ) } ;
+const mong_db_obj = mong_admn_db_obj.getSiblingDB( mong_db_name ) ;
+const mong_cret_db_cmd_obj = {
+	createUser: mong_user_name ,
+	pwd: mong_user_pass ,
+	mechanisms: [ "SCRAM-SHA-256" ] ,
+	roles: [
+		{
+			role: "readWrite" ,
+			db: mong_db_name
+		}
+	]
+} ;
+const mong_cret_db_res = mong_db_obj.runCommand( mong_cret_db_cmd_obj ) ;
+if ( mong_cret_db_res.ok !== 1 ) { exit( 1 ) }
+```
+
+```bash
+export mong_admn_user_pass='mongo'
+export mong_db_name='librechat'
+export mong_user_name='librechat'
+export mong_user_pass='librechat'
+mongosh 'mongodb://127.0.0.1:27017/?connectTimeoutMS=5000' --norc --quiet --file create-mongodb-user.js
+```
+
+Create `list-mongodb-users.js` :
+
+```js
+const mong_admn_user_name = "mongo";
+const mong_admn_db_name = "admin";
+const mong_admn_user_pass = process.env[ "mong_admn_user_pass" ] ;
+const mong_admn_db_obj = db.getSiblingDB( mong_admn_db_name );
+const mong_admn_user_auth_obj = {
+	user: mong_admn_user_name,
+	pwd: mong_admn_user_pass,
+	mechanism: "SCRAM-SHA-256"
+} ;
+const mong_auth_res = mong_admn_db_obj.auth( mong_admn_user_auth_obj );
+if ( mong_auth_res !== 1 ) { exit( 1 ) }
+const mong_users_info_cmd_obj = {
+	usersInfo: {
+		forAllDBs: true
+	} ,
+	showCredentials: false
+} ;
+const mong_users_info_res = mong_admn_db_obj.runCommand( mong_users_info_cmd_obj );
+if ( mong_users_info_res.ok !== 1 ) { exit( 1 ) }
+const mong_users_list = mong_users_info_res.users.map( mong_user_obj => mong_user_obj.user ).sort() ;
+print( JSON.stringify( mong_users_list ) );
+```
+
+```bash
+export mong_admn_user_pass='mongo'
+mongosh 'mongodb://127.0.0.1:27017/?connectTimeoutMS=5000' --norc --quiet --file list-mongodb-users.js | jq
+```
+
 ### Nginx :
+
+Create `/etc/nginx/conf.d/00-ws-map.conf` :
 
 ```nginx
 map $http_upgrade $connection_upgrade {
 	default upgrade;
 	'' "";
 }
+```
+
+Create `/etc/nginx/conf.d/bifrost.conf` :
+
+```nginx
 upstream bifrost_backend {
 	server 127.0.0.1:3000;
 	keepalive 32;
 }
 server {
-	listen 80;
-	server_name bifrost.internal;
-	return 301 https://$host$request_uri;
-}
-server {
 	listen 443 ssl;
 	http2 on;
 	server_name bifrost.internal;
-	ssl_certificate     /etc/nginx/certs/bifrost.crt;
-	ssl_certificate_key /etc/nginx/certs/bifrost.key;
-	ssl_protocols       TLSv1.2 TLSv1.3;
+	ssl_certificate /etc/nginx/tls/bifrost-fullchain.crt;
+	ssl_certificate_key /etc/nginx/tls/bifrost.key;
+	ssl_protocols TLSv1.2 TLSv1.3;
 	client_max_body_size 100m;
 	location / {
 		proxy_pass http://bifrost_backend;
@@ -277,10 +466,58 @@ server {
 }
 ```
 
+```bash
+nginx -t
+systemctl restart nginx
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.xz
+
+
+
+
+
+
+
+
+server {
+	listen 80;
+	server_name bifrost.internal;
+	return 301 https://$host$request_uri;
+}
+
+
+
+
+
 #### notes :
 
 ```bash
 BFRT_ENC_KEY=$(openssl rand -base64 32)
+
+mong_users_json=$(mongosh 'mongodb://127.0.0.1:27017/?connectTimeoutMS=5000' --norc --quiet --file list-mongodb-users.js)
+jq --exit-status 'arrays' >/dev/null <<< "$mong_users_json"
+mong_users_out=$(jq --raw-output '.[]' <<< "$mong_users_json")
+mapfile -t mong_users_list <<< "$mong_users_out"
+
 bfrt::is_pass() {
 	(( $# == 1 ))
 	local -n bfrt_pass_ref=$1
@@ -292,3 +529,6 @@ bfrt::is_pass() {
 	fi
 }
 ```
+
+
+
