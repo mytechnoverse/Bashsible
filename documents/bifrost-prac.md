@@ -5,18 +5,78 @@
 --served-model-name local-primary --max-num-seqs 8 --max-model-len 16384
 ```
 
-### PostgreSQL :
+### TLS :
 
 ```bash
-runuser -u postgres -- psql --no-align --tuples-only
+cp internal.root.ca.crt /usr/local/share/ca-certificates/
+cp internal.inter.ca.crt /usr/local/share/ca-certificates/
+update-ca-certificates
+```
+
+### PostgreSQL :
+
+Overwrite `/etc/postgresql/19/main/pg_hba.conf` :
+
+```text
+local all postgres peer
+local replication postgres peer
+```
+
+Create `/etc/postgresql/19/main/conf.d/60-journald.conf` :
+
+```ini
+log_destination = 'syslog'
+logging_collector = off
+syslog_ident = 'postgres'
+syslog_sequence_numbers = off
+syslog_split_messages = off
+log_line_prefix = '%q%u@%d app=%a client=%h '
+log_connections = 'authentication,authorization'
+log_disconnections = on
+log_statement = 'none'
+log_error_verbosity = 'terse'
+log_lock_waits = on
+log_temp_files = '10MB'
+log_min_duration_statement = -1
+log_min_error_statement = 'panic'
+log_parameter_max_length = 0
+log_parameter_max_length_on_error = 0
+```
+
+```bash
+runuser --user=postgres -- psql --host=/var/run/postgresql <<-'SQL'
+	ALTER ROLE "postgres" IN DATABASE "postgres" SET log_statement = 'ddl' ;
+SQL
+```
+
+```bash
+systemctl restart postgresql
+journalctl -t postgres
+```
+
+```bash
+runuser --user=postgres -- psql --host=/var/run/postgresql 
 ```
 
 ```pgsql
-CREATE ROLE "bifrost" LOGIN PASSWORD 'bifrost';
+CREATE ROLE "bifrost" LOGIN PASSWORD 'bifrost' CONNECTION LIMIT 20 ;
 \du+
 CREATE DATABASE "bifrost-conf" OWNER bifrost TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C.UTF-8';
+REVOKE ALL ON DATABASE "bifrost-conf" FROM PUBLIC ;
 CREATE DATABASE "bifrost-log" OWNER bifrost TEMPLATE template0 ENCODING 'UTF8' LOCALE 'C.UTF-8';
+REVOKE ALL ON DATABASE "bifrost-log" FROM PUBLIC ;
 \l+
+```
+
+Append `/etc/postgresql/19/main/pg_hba.conf` :
+
+```text
+host bifrost-conf bifrost 127.0.0.1/32 scram-sha-256
+host bifrost-log bifrost 127.0.0.1/32 scram-sha-256
+```
+
+```bash
+systemctl reload postgresql
 ```
 
 ### Bifrost :
@@ -32,6 +92,12 @@ chmod 755 /usr/local/bin/bifrost
 mkdir /etc/bifrost
 chown root:bifrost /etc/bifrost
 chmod 750 /etc/bifrost
+bfrt_schm_url='https://www.getbifrost.ai/schema'
+bfrt_schm_file=$(curl --ipv4 --http2 --tlsv1.3 --silent --show-error --fail-with-body --connect-timeout 3 --location --compressed --url $bfrt_schm_url)
+printf '%s\n' "$bfrt_schm_file" > schema.json
+cp schema.json /etc/bifrost
+chown root:bifrost /etc/bifrost/schema.json
+chmod 640 /etc/bifrost/schema.json
 bfrt_prcg_url='https://getbifrost.ai/datasheet'
 bfrt_prcg_file=$(curl --ipv4 --http2 --tlsv1.3 --silent --show-error --fail-with-body --connect-timeout 3 --location --compressed --url $bfrt_prcg_url)
 printf '%s\n' "$bfrt_prcg_file" > pricing.json
@@ -46,22 +112,25 @@ chown root:bifrost /etc/bifrost/model-parameters.json
 chmod 640 /etc/bifrost/model-parameters.json
 bfrt_mcp_lib_url='https://getbifrost.ai/mcp-library'
 bfrt_mcp_lib_file=$(curl --ipv4 --http2 --tlsv1.3 --silent --show-error --fail-with-body --connect-timeout 3 --location --compressed --url $bfrt_mcp_lib_url)
-printf '%s\n' "$bfrt_mcp_lib_url" > mcp-library.json
+printf '%s\n' "$bfrt_mcp_lib_file" > mcp-library.json
 cp mcp-library.json /etc/bifrost
 chown root:bifrost /etc/bifrost/mcp-library.json
 chmod 640 /etc/bifrost/mcp-library.json
 bfrt_open_api_url='https://getbifrost.ai/openapi-oss.json'
 bfrt_open_api_file=$(curl --ipv4 --http2 --tlsv1.3 --silent --show-error --fail-with-body --connect-timeout 3 --location --compressed --url $bfrt_open_api_url)
-printf '%s\n' "$bfrt_open_api_url" > openapi.json
+printf '%s\n' "$bfrt_open_api_file" > openapi.json
 cp openapi.json /etc/bifrost
 chown root:bifrost /etc/bifrost/openapi.json
 chmod 640 /etc/bifrost/openapi.json
 ```
 
+```bash
+BFRT_ENC_KEY=$(openssl rand -hex 32)
+```
+
 Create `/etc/bifrost/bifrost.env` :
 
 ```ini
-BFRT_IP='127.0.0.1'
 BFRT_PORT='3000'
 BFRT_LOG_LVL='info'
 BFRT_LOG_MODE='json'
@@ -88,7 +157,7 @@ Create `/etc/bifrost/config.json` :
 
 ```json
 {
-	"$schema": "https://www.getbifrost.ai/schema",
+	"$schema": "file:///etc/bifrost/schema.json",
 	"encryption_key": "env.BFRT_ENC_KEY",
 	"governance": {
 		"auth_config": {
@@ -112,7 +181,9 @@ Create `/etc/bifrost/config.json` :
 			"user": "env.BFRT_DB_USER",
 			"password": "env.BFRT_DB_PASS",
 			"db_name": "env.BFRT_CONF_DB_NAME",
-			"ssl_mode": "disable"
+			"ssl_mode": "disable" ,
+			"max_open_conns": 8 ,
+			"max_idle_conns": 4
 		}
 	},
 	"logs_store": {
@@ -124,7 +195,9 @@ Create `/etc/bifrost/config.json` :
 			"user": "env.BFRT_DB_USER",
 			"password": "env.BFRT_DB_PASS",
 			"db_name": "env.BFRT_LOG_DB_NAME",
-			"ssl_mode": "disable"
+			"ssl_mode": "disable" ,
+			"max_open_conns": 8 ,
+			"max_idle_conns": 4
 		}
 	},
 	"framework": {
@@ -134,7 +207,7 @@ Create `/etc/bifrost/config.json` :
 			"mcp_library_url": "file:///etc/bifrost/mcp-library.json" ,
 			"openapi_url": "openapi.json" ,
 			"pricing_sync_interval": 86400 ,
-			"mcp_library_sync_interval": 86400
+			"mcp_library_sync_interval": 0
 		}
 	},
 	"providers": {
@@ -208,8 +281,21 @@ After=network-online.target postgresql.service
 Type=exec
 User=bifrost
 Group=bifrost
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=bifrost
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET
+IPAddressDeny=any
+IPAddressAllow=0.0.0.0/0
 EnvironmentFile=/etc/bifrost/bifrost.env
-ExecStart=/usr/local/bin/bifrost -app-dir /etc/bifrost -host $BFRT_IP -port $BFRT_PORT -log-level $BFRT_LOG_LVL -log-style $BFRT_LOG_MODE
+ExecStart=/usr/local/bin/bifrost -app-dir /etc/bifrost -host 127.0.0.1 -port $BFRT_PORT -log-level $BFRT_LOG_LVL -log-style $BFRT_LOG_MODE
 Restart=on-failure
 RestartSec=5
 
@@ -225,205 +311,11 @@ curl http://127.0.0.1:3000/health
 journalctl -u bifrost -f
 ```
 
-### TLS :
-
-```bash
-cp internal.root.ca.crt /usr/local/share/ca-certificates/
-cp internal.inter.ca.crt /usr/local/share/ca-certificates/
-update-ca-certificates
-```
-
-```bash
-curl --output yq-go --url https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
-cp yq-go /usr/local/bin/
-chmod 755 /usr/local/bin/yq-go
-yq-go --version
-```
-
-Create `/etc/systemd/system/mongodb-thp.service` :
-
-```ini
-[Unit]
-Description=Enable Transparent Huge Page for MongoDB
-DefaultDependencies=no
-After=sysinit.target local-fs.target
-Before=mongod.service
-
-[Service]
-Type=oneshot
-ExecStart=/bin/sh -c 'cd /sys/kernel/mm/transparent_hugepage && echo always > enabled && echo defer+madvise > defrag && echo 0 > khugepaged/max_ptes_none'
-
-[Install]
-WantedBy=basic.target
-```
-
-```bash
-systemctl daemon-reload
-systemctl start mongodb-thp.service
-systemctl enable mongodb-thp.service
-```
-
-```bash
-grep --quiet --fixed-strings '[always]' /sys/kernel/mm/transparent_hugepage/enabled && echo true
-grep --quiet --fixed-strings '[defer+madvise]' /sys/kernel/mm/transparent_hugepage/defrag && echo true
-(( $(< /sys/kernel/mm/transparent_hugepage/khugepaged/max_ptes_none) )) || echo true
-```
-
-Create `/etc/sysctl.d/60-mongodb-thp.conf` :
-
-```ini
-vm.swappiness=1
-vm.overcommit_memory=1
-```
-
-```bash
-sysctl --system
-(( $(sysctl --value vm.swappiness) - 1 )) || echo true
-(( $(sysctl --value vm.overcommit_memory) - 1 )) || echo true
-```
-
-```bash
-curl https://pgp.mongodb.com/server-9.asc -o mongodb-9.asc
-cp mongodb-9.asc /etc/apt/keyrings/
-```
-
-Create `/etc/apt/sources.list.d/mongodb-9.sources` :
-
-```text
-Types: deb
-URIs: https://repo.mongodb.org/apt/ubuntu
-Suites: resolute/mongodb-org/9.0
-Components: multiverse
-Signed-By: /etc/apt/keyrings/mongodb-9.asc
-```
-
-```bash
-apt update
-apt install mongodb-org
-mongod --version
-yq-go --inplace 'del(.systemLog.destination)' /etc/mongod.conf
-env mong_cash_gby=1.0 yq-go --inplace '.storage.wiredTiger.engineConfig.cacheSizeGB = env(mong_cash_gby)' /etc/mongod.conf
-env mong_auth_swch=enabled yq-go --inplace '.security.authorization = strenv(mong_auth_swch)' /etc/mongod.conf
-mkdir /etc/systemd/system/mongod.service.d/
-```
-
-Create `/etc/systemd/system/mongod.service.d/override.conf` :
-
-```ini
-[Service]
-StandardOutput=journal
-StandardError=journal
-```
-
-```bash
-systemctl daemon-reload
-systemctl restart mongod
-systemctl status mongod
-journalctl -u mongod
-systemctl is-enabled --quiet mongod || systemctl enable mongod
-```
-
-Create `create-mongodb-admin-user.js` :
-
-```js
-const mong_admn_user_name = "mongo" ;
-const mong_admn_db_name = "admin" ;
-const mong_admn_user_pass = process.env[ "mong_admn_user_pass" ] ;
-const mong_admn_db_obj = db.getSiblingDB( mong_admn_db_name );
-const mong_cret_admn_user_cmd_obj = {
-	createUser: mong_admn_user_name ,
-	pwd: mong_admn_user_pass ,
-	mechanisms: [ "SCRAM-SHA-256" ] ,
-	digestPassword: true ,
-	roles: [
-		{
-			role: "root" ,
-			db: mong_admn_db_name
-		}
-	]
-} ;
-const mong_cret_admn_user_res = mong_admn_db_obj.runCommand( mong_cret_admn_user_cmd_obj ) ;
-if ( mong_cret_admn_user_res.ok !== 1 ) { exit( 1 ) }
-```
-
-```bash
-export mong_admn_user_pass='mongo'
-mongosh 'mongodb://127.0.0.1:27017/?connectTimeoutMS=5000' --norc --quiet --file create-mongodb-admin-user.js
-```
-
-Create `create-mongodb-user.js` :
-
-```js
-const mong_admn_user_name = "mongo" ;
-const mong_admn_db_name = "admin" ;
-const mong_admn_user_pass = process.env[ "mong_admn_user_pass" ] ;
-const mong_db_name = process.env[ "mong_db_name" ] ;
-const mong_user_name = process.env[ "mong_user_name" ] ;
-const mong_user_pass = process.env[ "mong_user_pass" ] ;
-const mong_admn_db_obj = db.getSiblingDB( mong_admn_db_name );
-const mong_admn_user_auth_obj = {
-	user: mong_admn_user_name ,
-	pwd: mong_admn_user_pass ,
-	mechanism: "SCRAM-SHA-256"
-} ;
-const mong_auth_res = mong_admn_db_obj.auth( mong_admn_user_auth_obj );
-if ( mong_auth_res !== 1 ) { exit( 1 ) } ;
-const mong_db_obj = mong_admn_db_obj.getSiblingDB( mong_db_name ) ;
-const mong_cret_db_cmd_obj = {
-	createUser: mong_user_name ,
-	pwd: mong_user_pass ,
-	mechanisms: [ "SCRAM-SHA-256" ] ,
-	roles: [
-		{
-			role: "readWrite" ,
-			db: mong_db_name
-		}
-	]
-} ;
-const mong_cret_db_res = mong_db_obj.runCommand( mong_cret_db_cmd_obj ) ;
-if ( mong_cret_db_res.ok !== 1 ) { exit( 1 ) }
-```
-
-```bash
-export mong_admn_user_pass='mongo'
-export mong_db_name='librechat'
-export mong_user_name='librechat'
-export mong_user_pass='librechat'
-mongosh 'mongodb://127.0.0.1:27017/?connectTimeoutMS=5000' --norc --quiet --file create-mongodb-user.js
-```
-
-Create `list-mongodb-users.js` :
-
-```js
-const mong_admn_user_name = "mongo";
-const mong_admn_db_name = "admin";
-const mong_admn_user_pass = process.env[ "mong_admn_user_pass" ] ;
-const mong_admn_db_obj = db.getSiblingDB( mong_admn_db_name );
-const mong_admn_user_auth_obj = {
-	user: mong_admn_user_name,
-	pwd: mong_admn_user_pass,
-	mechanism: "SCRAM-SHA-256"
-} ;
-const mong_auth_res = mong_admn_db_obj.auth( mong_admn_user_auth_obj );
-if ( mong_auth_res !== 1 ) { exit( 1 ) }
-const mong_users_info_cmd_obj = {
-	usersInfo: {
-		forAllDBs: true
-	} ,
-	showCredentials: false
-} ;
-const mong_users_info_res = mong_admn_db_obj.runCommand( mong_users_info_cmd_obj );
-if ( mong_users_info_res.ok !== 1 ) { exit( 1 ) }
-const mong_users_list = mong_users_info_res.users.map( mong_user_obj => mong_user_obj.user ).sort() ;
-print( JSON.stringify( mong_users_list ) );
-```
-
-```bash
-export mong_admn_user_pass='mongo'
-mongosh 'mongodb://127.0.0.1:27017/?connectTimeoutMS=5000' --norc --quiet --file list-mongodb-users.js | jq
-```
-
 ### Nginx :
+
+```bash
+rm --force /etc/nginx/conf.d/default.conf
+```
 
 Create `/etc/nginx/conf.d/00-ws-map.conf` :
 
@@ -440,6 +332,11 @@ Create `/etc/nginx/conf.d/bifrost.conf` :
 upstream bifrost_backend {
 	server 127.0.0.1:3000;
 	keepalive 32;
+}
+server {
+	listen 80;
+	server_name bifrost.internal;
+	return 301 https://$host$request_uri;
 }
 server {
 	listen 443 ssl;
@@ -470,65 +367,3 @@ server {
 nginx -t
 systemctl restart nginx
 ```
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.xz
-
-
-
-
-
-
-
-
-server {
-	listen 80;
-	server_name bifrost.internal;
-	return 301 https://$host$request_uri;
-}
-
-
-
-
-
-#### notes :
-
-```bash
-BFRT_ENC_KEY=$(openssl rand -base64 32)
-
-mong_users_json=$(mongosh 'mongodb://127.0.0.1:27017/?connectTimeoutMS=5000' --norc --quiet --file list-mongodb-users.js)
-jq --exit-status 'arrays' >/dev/null <<< "$mong_users_json"
-mong_users_out=$(jq --raw-output '.[]' <<< "$mong_users_json")
-mapfile -t mong_users_list <<< "$mong_users_out"
-
-bfrt::is_pass() {
-	(( $# == 1 ))
-	local -n bfrt_pass_ref=$1
-	[[ -n $bfrt_pass_ref ]]
-	local bfrt_pass_len=${#bfrt_pass_ref}
-	if (( bfrt_pass_len >= 12 )) && [[ $bfrt_pass_ref =~ [[:digit:]] ]] && [[ $bfrt_pass_ref =~ [[:upper:]] ]] && [[ $bfrt_pass_ref =~ [[:lower:]] ]] && [[ $bfrt_pass_ref =~ [[:punct:]] ]]
-	else
-		false
-	fi
-}
-```
-
-
-

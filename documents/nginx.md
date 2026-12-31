@@ -8,6 +8,9 @@ https://httpcloak.dev/reference/presets
 https://httpcloak.dev/
 
 
+
+server_tokens off; ???
+
 nginx log ???
 
 https://nginx.org/packages/debian/dists/trixie/nginx/source/Sources
