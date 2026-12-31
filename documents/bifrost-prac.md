@@ -27,7 +27,7 @@ Create `/etc/postgresql/19/main/conf.d/60-journald.conf` :
 ```ini
 log_destination = 'syslog'
 logging_collector = off
-syslog_ident = 'postgres'
+syslog_ident = 'postgresql'
 syslog_sequence_numbers = off
 syslog_split_messages = off
 log_line_prefix = '%q%u@%d app=%a client=%h '
@@ -51,7 +51,7 @@ SQL
 
 ```bash
 systemctl restart postgresql
-journalctl -t postgres
+journalctl -t postgresql
 ```
 
 ```bash
@@ -77,6 +77,16 @@ host bifrost-log bifrost 127.0.0.1/32 scram-sha-256
 
 ```bash
 systemctl reload postgresql
+```
+
+### YQ GO :
+
+```bash
+yq_last_bin_url='https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64'
+curl --ipv4 --http2 --tlsv1.3 --silent --show-error --fail-with-body --connect-timeout 3 --location --compressed --url $yq_last_bin_url --output yq-go
+cp yq-go /usr/local/bin/
+chmod 755 /usr/local/bin/yq-go
+yq-go --version
 ```
 
 ### Bifrost :
@@ -167,7 +177,7 @@ Create `/etc/bifrost/config.json` :
 		}
 	} ,
 	"client": {
-		"allowed_origins": [ "*" ] ,
+		"allowed_origins": [ "https://bifrost.internal" ] ,
 		"drop_excess_requests": true ,
 		"enforce_auth_on_inference": true ,
 		"max_request_body_size_mb": 100
@@ -265,6 +275,7 @@ Create `/etc/bifrost/config.json` :
 ```
 
 ```bash
+env bfrt_cors_url='https://bifrost.internal' yq-go --inplace '(.client.allowed_origins[] | select(. == "*")) = strenv(bfrt_cors_url)' /etc/bifrost/config.json
 chown root:bifrost /etc/bifrost/config.json
 chmod 640 /etc/bifrost/config.json 
 ```
@@ -305,8 +316,9 @@ WantedBy=multi-user.target
 
 ```bash
 systemctl daemon-reload
-systemctl enable --now bifrost
+systemctl is-active --quiet bifrost || systemctl start bifrost
 systemctl status bifrost
+systemctl is-enabled --quiet bifrost || systemctl enable bifrost
 curl http://127.0.0.1:3000/health
 journalctl -u bifrost -f
 ```
@@ -367,3 +379,6 @@ server {
 nginx -t
 systemctl restart nginx
 ```
+
+
+

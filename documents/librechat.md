@@ -1,11 +1,4 @@
 
-```bash
-curl --output yq-go --url https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
-cp yq-go /usr/local/bin/
-chmod 755 /usr/local/bin/yq-go
-yq-go --version
-```
-
 Create `/etc/systemd/system/mongodb-thp.service` :
 
 ```ini
@@ -25,9 +18,9 @@ WantedBy=basic.target
 
 ```bash
 systemctl daemon-reload
-systemctl start mongodb-thp.service
+systemctl is-active --quiet mongodb-thp.service || systemctl start mongodb-thp.service
 systemctl status mongodb-thp.service
-systemctl enable mongodb-thp.service
+systemctl is-enabled --quiet mongodb-thp.service || systemctl enable mongodb-thp.service
 ```
 
 Create `/etc/sysctl.d/60-mongodb-thp.conf` :
