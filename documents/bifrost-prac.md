@@ -5,6 +5,16 @@
 --served-model-name local-primary --max-num-seqs 8 --max-model-len 16384
 ```
 
+### YQ GO :
+
+```bash
+yq_last_bin_url='https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64'
+curl --ipv4 --http2 --tlsv1.3 --silent --show-error --fail-with-body --connect-timeout 3 --location --compressed --url $yq_last_bin_url --output yq-go
+cp yq-go /usr/local/bin/
+chmod 755 /usr/local/bin/yq-go
+yq-go --version
+```
+
 ### TLS :
 
 ```bash
@@ -27,7 +37,6 @@ Create `/etc/postgresql/19/main/conf.d/60-journald.conf` :
 ```ini
 log_destination = 'syslog'
 logging_collector = off
-syslog_ident = 'postgresql'
 syslog_sequence_numbers = off
 syslog_split_messages = off
 log_line_prefix = '%q%u@%d app=%a client=%h '
@@ -35,12 +44,10 @@ log_connections = 'authentication,authorization'
 log_disconnections = on
 log_statement = 'none'
 log_error_verbosity = 'terse'
-log_lock_waits = on
-log_temp_files = '10MB'
-log_min_duration_statement = -1
+log_lock_waits = off
+log_temp_files = '100MB'
 log_min_error_statement = 'panic'
 log_parameter_max_length = 0
-log_parameter_max_length_on_error = 0
 ```
 
 ```bash
@@ -51,7 +58,7 @@ SQL
 
 ```bash
 systemctl restart postgresql
-journalctl -t postgresql
+journalctl -t postgres
 ```
 
 ```bash
@@ -77,16 +84,6 @@ host bifrost-log bifrost 127.0.0.1/32 scram-sha-256
 
 ```bash
 systemctl reload postgresql
-```
-
-### YQ GO :
-
-```bash
-yq_last_bin_url='https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64'
-curl --ipv4 --http2 --tlsv1.3 --silent --show-error --fail-with-body --connect-timeout 3 --location --compressed --url $yq_last_bin_url --output yq-go
-cp yq-go /usr/local/bin/
-chmod 755 /usr/local/bin/yq-go
-yq-go --version
 ```
 
 ### Bifrost :

@@ -574,7 +574,6 @@ declare -r PSQL_IDEN_PREF='psql_user'
 declare -r PSQL_IDEN_PASS_LEN='32'
 declare -r PSQL_IDEN_PASS_ITER='4'
 declare -r PSQL_IDEN_PASS_RAM_MBY='512'
-declare -r PSQL_TOUT_SEC='5'
 declare -r PSQL_SCRM_HASH_ALG='SHA256'
 declare -r PSQL_SCRM_ITER='4096'
 declare -r PSQL_SCRM_KEY_LEN='32'
@@ -696,7 +695,7 @@ psql::run_admn_qury() {
 	(( $# == 2 ))
 	local -n psql_qury_ref=$1
 	local -n psql_qury_resp_ref=$2
-	psql_qury_resp_ref=$(cd / && runuser --user=postgres -- env --ignore-environment PGCONNECT_TIMEOUT=$PSQL_TOUT_SEC /usr/bin/psql --quiet --no-password --no-psqlrc --no-align --tuples-only -v ON_ERROR_STOP=1 --host=/var/run/postgresql <<< "$psql_qury_ref")
+	psql_qury_resp_ref=$(cd / && runuser --user=postgres -- env --ignore-environment PGCONNECT_TIMEOUT='5' /usr/bin/psql --quiet --no-password --no-psqlrc --no-align --tuples-only -v ON_ERROR_STOP=1 --host=/var/run/postgresql <<< "$psql_qury_ref")
 }
 psql::get_vers() {
 	(( $# == 1 ))
